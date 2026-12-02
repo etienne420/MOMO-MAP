@@ -10,6 +10,7 @@ import React, {
 import mapFinalSvgRaw from '../../../assets/map/MAP-FINAL.svg?raw'
 import momoRoomsData from '../../../assets/map/momo-main-rooms.json'
 import { getMapThemeVars } from '../../../utils/theme'
+import { getMotionBlurSetting, getPerformanceModeSetting } from '../../../utils/displaySettings'
 import {
   MAP_ROTATION_FROM_NORTH_DEG,
   compassHeadingToSvgUpDeg,
@@ -220,10 +221,11 @@ const MAX_RELATIVE_ZOOM = 12
 // Activé d'emblée si le matériel annonce peu de ressources, ou en cours de route si le zoom
 // tourne sous ~35 images/s. Mémorisé pour la session pour ne pas repartir en mode normal.
 const LOW_POWER_KEY = 'momo-map.low-power'
-const LOW_POWER_FRAME_MS = 28 // durée médiane d'une image au-delà de laquelle on passe en mode économie
+const LOW_POWER_FRAME_MS = 24 // durée médiane d'une image au-delà de laquelle on passe en mode économie
 const LOW_POWER_MIN_SAMPLES = 12
 
 function detectLowPowerHardware() {
+  if (getPerformanceModeSetting()) return true
   try {
     if (window.sessionStorage.getItem(LOW_POWER_KEY) === 'true') return true
   } catch {
@@ -232,6 +234,14 @@ function detectLowPowerHardware() {
   const cores = navigator.hardwareConcurrency || 8
   const memory = navigator.deviceMemory || 8
   return cores <= 2 || memory <= 2
+}
+
+function prefersReducedMotion() {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
 }
 
 function rememberLowPower() {
@@ -330,6 +340,8 @@ const RouteLayer = React.memo(function RouteLayer({ route, rotation = 0 }) {
   return (
     <g id="momo-route-layer" key={routeKey} pointerEvents="none">
       <polyline points={pts} pathLength="1" className="momo-route-line" />
+      {/* Points qui défilent vers la destination, une fois le tracé dessiné */}
+      <polyline points={pts} className="momo-route-flow" />
       <circle cx={start.x} cy={start.y} r="6" className="momo-route-marker momo-route-marker--start" />
       {/* Épingle d'arrivée : la pointe touche la porte du local de destination */}
       <g transform={pinTransform}>
@@ -491,6 +503,8 @@ export default function MapCanvas({
     bottom: viewportInsets?.bottom || 0,
   }
   const cameraSvgRef = useRef(null)
+  // Calque séparé pour l'itinéraire : ses animations ne forcent pas à redessiner toute la carte
+  const routeSvgRef = useRef(null)
   const movingTimeoutRef = useRef(null)
   const buildingRoomsWrapperRef = useRef(null)
 
@@ -512,6 +526,14 @@ export default function MapCanvas({
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 })
   const [isLowPower, setIsLowPower] = useState(() => detectLowPowerHardware())
   const isLowPowerRef = useRef(isLowPower)
+
+  // Le mode économie touche aussi les panneaux posés sur la carte (effet verre dépoli) :
+  // on le signale sur <html> pour que leur CSS puisse l'alléger.
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('momo-low-power', isLowPower)
+    return () => root.classList.remove('momo-low-power')
+  }, [isLowPower])
   const frameSamplesRef = useRef([])
 
   const hoveredRoomIdRef = useRef(null)
@@ -553,6 +575,8 @@ export default function MapCanvas({
   const targetRotationRef = useRef(0)
   const rafIdRef = useRef(null)
   const lastFrameTimeRef = useRef(0)
+  // Vol de caméra en cours (sélection d'un local, d'un pin ou cadrage d'un trajet), sinon null
+  const flightRef = useRef(null)
   const minZoomRef = useRef(0.35)
   const viewportSizeRef = useRef({ width: 1280, height: 800 })
   const currentStageRef = useRef(1)
@@ -577,9 +601,19 @@ export default function MapCanvas({
   // A CSS transform lets the browser composite the map on the GPU instead of re-rasterizing
   // every SVG path on each frame (big win on older / integrated GPUs).
   const applyCameraTransform = useCallback((p, z, r = currentRotationRef.current) => {
-    if (cameraSvgRef.current) {
-      const rotStr = Math.abs(r) > 0.001 ? ` rotate(${r}deg)` : ''
-      cameraSvgRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)${rotStr} scale(${z})`
+    const rotStr = Math.abs(r) > 0.001 ? ` rotate(${r}deg)` : ''
+    const transform = `translate3d(${p.x}px, ${p.y}px, 0)${rotStr} scale(${z})`
+    if (cameraSvgRef.current) cameraSvgRef.current.style.transform = transform
+    // Le calque de l'itinéraire suit exactement la même caméra
+    if (routeSvgRef.current) routeSvgRef.current.style.transform = transform
+  }, [])
+
+  // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
+  // s'applique avant le scale de la caméra, donc on le divise par le zoom pour garder la même taille.
+  const applyMotionBlur = useCallback((px, z = 1) => {
+    const value = px < 0.15 || !z ? '' : `blur(${(px / z).toFixed(3)}px)`
+    for (const svg of [cameraSvgRef.current, routeSvgRef.current]) {
+      if (svg && svg.style.filter !== value) svg.style.filter = value
     }
   }, [])
 
@@ -592,11 +626,14 @@ export default function MapCanvas({
       clearTimeout(movingTimeoutRef.current)
       movingTimeoutRef.current = null
     }
+    const routeSvg = routeSvgRef.current
     if (moving) {
       svg.classList.add('is-moving')
+      routeSvg?.classList.add('is-moving')
     } else {
       movingTimeoutRef.current = setTimeout(() => {
         svg.classList.remove('is-moving')
+        routeSvg?.classList.remove('is-moving')
         movingTimeoutRef.current = null
       }, 150)
     }
@@ -774,11 +811,17 @@ export default function MapCanvas({
       rafIdRef.current = null
     }
     lastFrameTimeRef.current = 0
-  }, [])
+    flightRef.current = null
+    applyMotionBlur(0)
+  }, [applyMotionBlur])
 
   // Smooth 60fps requestAnimationFrame camera interpolation loop for silky trackpad & button zooming
   // Direct DOM updates bypass React re-renders during interpolation
-  const startCameraAnimation = useCallback(() => {
+  // Par défaut (molette, boutons, pincement) : amortissement exponentiel qui suit la cible.
+  // Avec { flight }, la caméra fait un vol à durée fixe, adouci au départ et à l'arrivée.
+  const startCameraAnimation = useCallback((options = {}) => {
+    flightRef.current = options.flight || null
+    if (!flightRef.current) applyMotionBlur(0)
     setMoving(true)
     if (rafIdRef.current !== null) return
 
@@ -796,6 +839,73 @@ export default function MapCanvas({
           isLowPowerRef.current = true
           rememberLowPower()
           setIsLowPower(true)
+        }
+      }
+
+      // --- Vol de caméra : interpolation temporelle adoucie (easeInOutCubic) ---
+      const flight = flightRef.current
+      if (flight) {
+        if (!flight.startTime) flight.startTime = now
+        const t = Math.min((now - flight.startTime) / flight.duration, 1)
+        const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+
+        // Zoom interpolé en échelle logarithmique : la vitesse de zoom paraît constante
+        const z = flight.z0 * Math.pow(flight.z1 / flight.z0, e)
+        // Le point visé se déplace surtout tant que la carte est encore dézoomée,
+        // puis se pose doucement au centre pendant la fin du zoom.
+        let u = e
+        if (Math.abs(Math.log(flight.z1 / flight.z0)) > 0.05) {
+          u = (1 / flight.z0 - 1 / z) / (1 / flight.z0 - 1 / flight.z1)
+        }
+        const wx = flight.w0.x + (flight.w1.x - flight.w0.x) * u
+        const wy = flight.w0.y + (flight.w1.y - flight.w0.y) * u
+        // Rotation : chemin le plus court entre l'angle de départ et l'angle d'arrivée
+        const r = normalizeAngleSigned(flight.r0 + shortestAngleDelta(flight.r0, flight.r1) * e)
+        const p = clampPan(
+          panForWorldAtScreen(wx, wy, flight.screen.x, flight.screen.y, z, r),
+          z,
+          viewportSizeRef.current,
+          r,
+        )
+
+        // Flou de mouvement proportionnel à la vitesse à l'écran (déplacement + zoom).
+        // Désactivé en mode économie et si le système demande de réduire les animations.
+        if (flight.blur && flight.prevZ && dt > 0) {
+          const vp = viewportSizeRef.current
+          // Vitesse du point visé qui glisse à l'écran (sans compter l'effet du zoom)
+          const panSpeed = (Math.hypot(wx - flight.prevW.x, wy - flight.prevW.y) * z) / dt
+          const zoomSpeed = (Math.abs(Math.log(z / flight.prevZ)) / dt) * Math.hypot(vp.width, vp.height) * 0.5
+          // Lissage pour éviter que le flou ne scintille d'une image à l'autre
+          // Intensité réglable dans les paramètres : 100 % = flou max de 10 px
+          const target = Math.min((panSpeed + zoomSpeed) * 0.004 * flight.blur, 10 * flight.blur)
+          flight.blurPx = flight.blurPx + (target - flight.blurPx) * 0.5
+          applyMotionBlur(t >= 1 ? 0 : flight.blurPx, z)
+        }
+        flight.prevZ = z
+        flight.prevW = { x: wx, y: wy }
+
+        if (t >= 1) {
+          // Arrivée : on laisse la fin de boucle ci-dessous poser exactement la cible
+          applyMotionBlur(0)
+          flightRef.current = null
+          currentZoomRef.current = targetZoomRef.current
+          currentPanRef.current = targetPanRef.current
+          currentRotationRef.current = targetRotationRef.current
+        } else {
+          currentZoomRef.current = z
+          currentPanRef.current = p
+          currentRotationRef.current = r
+          applyCameraTransform(p, z, r)
+          const stageNow = getStageStep(z)
+          if (stageNow !== currentStageRef.current) {
+            currentStageRef.current = stageNow
+            updateDataAttributes(z, stageNow)
+            setZoom(z)
+            setPan(p)
+            setRotation(r)
+          }
+          rafIdRef.current = requestAnimationFrame(step)
+          return
         }
       }
 
@@ -876,7 +986,7 @@ export default function MapCanvas({
     }
 
     rafIdRef.current = requestAnimationFrame(step)
-  }, [clampPan, applyCameraTransform, updateDataAttributes, getStageStep, setMoving])
+  }, [clampPan, applyCameraTransform, applyMotionBlur, updateDataAttributes, getStageStep, setMoving])
 
   useEffect(() => {
     return () => stopCameraAnimation()
@@ -1103,10 +1213,13 @@ export default function MapCanvas({
   // Zoom to a specific SVG world coordinate (x, y) with optional target rotation and screen anchor ratio
   const zoomToWorldPoint = useCallback(
     (worldX, worldY, targetRelZoom, options = {}) => {
+      const avoidSidebar = Boolean(options.avoidSidebar)
       const el = containerRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
-      const sidebarOffset = rect.width > 768 ? 260 : 0
+      // Par défaut, le point visé est centré au milieu de l'écran. Le cadrage d'un itinéraire
+      // peut demander d'éviter la barre latérale (avoidSidebar) pour voir tout le trajet.
+      const sidebarOffset = avoidSidebar && rect.width > 768 ? 260 : 0
       const { top, bottom } = insetsRef.current
       const freeW = Math.max(rect.width - sidebarOffset, 0)
       const freeH = Math.max(rect.height - top - bottom, 0)
@@ -1136,10 +1249,47 @@ export default function MapCanvas({
       )
       const nextPan = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height }, nextRot)
 
+      // Point du monde actuellement au point visé de l'écran, et celui qui y sera à l'arrivée
+      const z0 = currentZoomRef.current
+      const p0 = currentPanRef.current
+      const screen = { x: targetScreenX, y: targetScreenY }
+      const r0 = currentRotationRef.current
+      const w0 = screenToWorld(screen.x, screen.y, p0, z0, r0)
+      const w1 = screenToWorld(screen.x, screen.y, nextPan, nextZoom, nextRot)
+
+      // Durée selon la distance à parcourir (à l'écran) et l'ampleur du zoom
+      const distPx = Math.hypot(w1.x - w0.x, w1.y - w0.y) * Math.min(z0, nextZoom)
+      const zoomSpan = Math.abs(Math.log(nextZoom / z0))
+      const duration = Math.min(Math.max(520 + distPx * 0.3 + zoomSpan * 220, 700), 1300)
+
       targetZoomRef.current = nextZoom
       targetPanRef.current = nextPan
       targetRotationRef.current = nextRot
-      startCameraAnimation()
+      startCameraAnimation(
+        z0 > 0
+          ? {
+              flight: {
+                z0,
+                z1: nextZoom,
+                r0,
+                r1: nextRot,
+                w0,
+                w1,
+                screen,
+                duration,
+                startTime: 0,
+                // 0 à 1 selon le réglage « Flou de mouvement » ; 0 = pas de flou
+                blur:
+                  !isLowPowerRef.current && !prefersReducedMotion()
+                    ? getMotionBlurSetting() / 100
+                    : 0,
+                blurPx: 0,
+                prevZ: 0,
+                prevW: null,
+              },
+            }
+          : {}
+      )
     },
     [clampPan, startCameraAnimation],
   )
@@ -1147,7 +1297,13 @@ export default function MapCanvas({
   // If parent selects a room (e.g., via search or dev panel), smoothly zoom to that room
   const prevSelectedRoomRef = useRef(null)
   useEffect(() => {
-    if (!selectedRoomId || selectedRoomId === prevSelectedRoomRef.current) return
+    // Désélection par le parent (ex. bouton « × » sur mobile) : on retire aussi la surbrillance
+    if (!selectedRoomId) {
+      if (prevSelectedRoomRef.current) setFocusedRoomId(null)
+      prevSelectedRoomRef.current = null
+      return
+    }
+    if (selectedRoomId === prevSelectedRoomRef.current) return
     prevSelectedRoomRef.current = selectedRoomId
     const room = getRoomById(selectedRoomId)
     if (room) {
@@ -1203,6 +1359,7 @@ export default function MapCanvas({
       rotationDeg: targetRot,
       anchorXRatio: 0.5,
       anchorYRatio: 0.62,
+      avoidSidebar: true,
     })
   }, [route, zoomToWorldPoint, hideOverlayControls, roomsVisibleThreshold])
 
@@ -1665,8 +1822,7 @@ export default function MapCanvas({
   const handleZoomIn = () => {
     if (!containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
-    const sidebarOffset = rect.width > 768 ? 260 : 0
-    const centerX = sidebarOffset + (rect.width - sidebarOffset) / 2
+    const centerX = rect.width / 2
     const centerY = rect.height / 2
 
     const maxZ = minZoomRef.current * MAX_RELATIVE_ZOOM
@@ -1683,8 +1839,7 @@ export default function MapCanvas({
   const handleZoomOut = () => {
     if (!containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
-    const sidebarOffset = rect.width > 768 ? 260 : 0
-    const centerX = sidebarOffset + (rect.width - sidebarOffset) / 2
+    const centerX = rect.width / 2
     const centerY = rect.height / 2
 
     const minZ = minZoomRef.current
@@ -1884,9 +2039,6 @@ export default function MapCanvas({
             </>
           )}
 
-          {/* Itinéraire entre le départ et la destination */}
-          <RouteLayer route={route} rotation={rotation} />
-
           {/* Position GPS de l'utilisateur connecté et orientation du gyroscope */}
           {userLocation && (
             <UserLocationLayer
@@ -1911,6 +2063,21 @@ export default function MapCanvas({
             />
           )}
         </g>
+      </svg>
+
+      {/* Itinéraire entre le départ et la destination, dans son propre calque GPU par-dessus la carte.
+          Le tracé et les tirets animés ne redessinent ainsi que ce calque, pas les 1000+ formes de la carte. */}
+      <svg
+        ref={routeSvgRef}
+        className={`map-canvas-svg map-canvas-route-svg ${route ? 'has-route' : ''}`}
+        width={MAP_WIDTH}
+        height={MAP_HEIGHT}
+        viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
+        fill="none"
+        style={{ transform: svgTransform }}
+        aria-hidden="true"
+      >
+        <RouteLayer route={route} rotation={rotation} />
       </svg>
 
       {/* Bouton boussole : affiché dès que la carte est tournée (mobile et ordinateur) */}

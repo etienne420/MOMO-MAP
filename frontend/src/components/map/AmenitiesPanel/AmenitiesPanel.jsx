@@ -40,39 +40,6 @@ const AMENITIES = [
       </svg>
     ),
   },
-  {
-    id: 'saa',
-    label: 'SAA',
-    bgColor: '#B45309',
-    icon: (
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
-        <path d="M12 3L1 9l11 6 9-4.91V17h2V9L12 3z" />
-        <path d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'cafeteria',
-    label: 'Cafétéria',
-    bgColor: '#EF4444',
-    icon: (
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
-        <path d="M12.5 2c.6 1.4 1.6 1.9 2.5 1.9-.5-1.4-1.5-1.9-2.5-1.9z" />
-        <path d="M18.7 18.8c-.8 1.2-1.7 2.4-3 2.4-1.3 0-1.8-.8-3.3-.8s-2 .8-3.3.8c-1.3 0-2.3-1.3-3.1-2.5C4.3 16.3 3 11.8 4.7 8.8c.9-1.5 2.4-2.5 4.1-2.5 1.3 0 2.5.9 3.3.9.8 0 2.2-1.1 3.8-.9.7 0 2.5.3 3.6 2-.1.1-2.2 1.3-2.1 3.8 0 3 2.6 4 2.7 4-.1.1-.4 1.4-1.4 2.7z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'subway',
-    label: 'Subway',
-    bgColor: '#8B5CF6',
-    icon: (
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M5.5 15.5h11l-3 3.5" stroke="#FBBF24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M18.5 8.5H7.5l3-3.5" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    ),
-  },
 ]
 
 // layout : 'list' (une colonne, barre latérale) ou 'grid' (deux colonnes, panneau du bas sur mobile)

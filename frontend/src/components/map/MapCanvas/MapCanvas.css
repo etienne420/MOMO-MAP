@@ -179,7 +179,49 @@
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: momo-route-draw 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  /* La ligne se trace dans les corridors, du départ vers l'arrivée.
+     Petit délai pour laisser la caméra cadrer le trajet avant que le tracé commence. */
+  animation: momo-route-draw 1.6s cubic-bezier(0.45, 0, 0.55, 1) 0.4s forwards;
+}
+
+/* Calque de l'itinéraire : SVG séparé posé sur la carte, avec la même caméra */
+.map-canvas-route-svg {
+  pointer-events: none;
+}
+
+/* Tirets en pause pendant que la caméra bouge : une animation de moins à dessiner par image */
+.map-canvas-route-svg.is-moving .momo-route-flow {
+  animation-play-state: paused;
+}
+
+/* Tirets blancs qui avancent le long du trajet pour indiquer le sens de la marche */
+.momo-route-flow {
+  fill: none;
+  stroke: #ffffff;
+  stroke-opacity: 0.85;
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 3 7;
+  opacity: 0;
+  animation:
+    momo-route-flow 0.7s linear infinite,
+    momo-route-fade-in 0.4s ease-out 2s forwards;
+}
+
+@keyframes momo-route-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+
+@keyframes momo-route-fade-in {
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes momo-route-draw {
@@ -227,7 +269,7 @@
   stroke: var(--map-ground, #ffffff);
   stroke-width: 1.4px;
   transform-origin: 0 0;
-  animation: momo-pin-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) 0.45s both;
+  animation: momo-pin-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 1.9s both;
 }
 
 /* Highlight Polygon for Hovered / Selected Room */
@@ -528,15 +570,13 @@
 }
 
 .map-canvas-container.is-low-power .momo-room-label-text,
-.map-canvas-container.is-low-power .momo-room-highlight,
-.map-canvas-container.is-low-power .momo-route-marker {
+.map-canvas-container.is-low-power .momo-room-highlight {
   animation: none;
 }
 
-.map-canvas-container.is-low-power .momo-route-casing,
-.map-canvas-container.is-low-power .momo-route-line {
-  animation: none;
-  stroke-dashoffset: 0;
+/* Mode économie : le tracé du trajet reste animé (une seule fois), mais pas les tirets en boucle */
+.map-canvas-container.is-low-power .momo-route-flow {
+  display: none;
 }
 
 /* Le contour des étiquettes est coûteux à dessiner : plus fin en mode économie */
@@ -560,6 +600,10 @@
   .map-canvas-container .momo-route-line {
     animation: none;
     stroke-dashoffset: 0;
+  }
+
+  .map-canvas-container .momo-route-flow {
+    display: none;
   }
 }
 

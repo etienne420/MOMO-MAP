@@ -10,6 +10,12 @@ import {
   getDevViewSettings,
   setDevViewSettings,
 } from '../../services/auth'
+import {
+  getMotionBlurSetting,
+  setMotionBlurSetting,
+  getPerformanceModeSetting,
+  setPerformanceModeSetting,
+} from '../../utils/displaySettings'
 import './SettingsPage.css'
 
 const TOGGLES = [
@@ -29,6 +35,12 @@ export default function SettingsPage() {
     ...getDevViewSettings(),
   }))
   const [status, setStatus] = useState('')
+  const [motionBlur, setMotionBlur] = useState(() => getMotionBlurSetting())
+  const [performanceMode, setPerformanceMode] = useState(() => getPerformanceModeSetting())
+
+  const changeMotionBlur = (value) => {
+    setMotionBlur(setMotionBlurSetting(value))
+  }
 
   useEffect(() => {
     if (!getCurrentUserId()) {
@@ -141,6 +153,34 @@ export default function SettingsPage() {
             />
           </label>
         ))}
+        <label className="settings-row">
+          <span>
+            Mode performance
+            <small className="settings-row__hint">Moins d'effets visuels, carte plus fluide</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={performanceMode}
+            onChange={() => setPerformanceMode(setPerformanceModeSetting(!performanceMode))}
+          />
+        </label>
+        <label className="settings-row settings-row--slider">
+          <span>Flou de mouvement</span>
+          <span className="settings-slider">
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              value={motionBlur}
+              onChange={(e) => changeMotionBlur(e.target.value)}
+              aria-valuetext={motionBlur === 0 ? 'Désactivé' : `${motionBlur} %`}
+            />
+            <span className="settings-slider__value">
+              {motionBlur === 0 ? 'Désactivé' : `${motionBlur} %`}
+            </span>
+          </span>
+        </label>
         {status && <p className="settings-status">{status}</p>}
       </section>
     </div>

@@ -50,3 +50,29 @@
   font-size: 13px;
   color: var(--color-text-muted, #64748b);
 }
+
+.settings-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-slider input[type='range'] {
+  width: 160px;
+  accent-color: var(--color-primary, #1f7a3a);
+  cursor: pointer;
+}
+
+.settings-slider__value {
+  min-width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+
+.settings-row__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--color-text-muted, #64748b);
+}
