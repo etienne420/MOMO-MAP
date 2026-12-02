@@ -327,29 +327,27 @@ const RoomHighlightLayer = React.memo(function RoomHighlightLayer({
 })
 
 // Itinéraire calculé (utils/routing.js) : tracé le long du couloir, de porte à porte
-const RouteLayer = React.memo(function RouteLayer({ route, rotation = 0 }) {
+const RouteLayer = React.memo(function RouteLayer({ route, pinRef }) {
   if (!route?.points?.length) return null
   const pts = route.points.map((p) => `${p.x},${p.y}`).join(' ')
   const start = route.points[0]
   const end = route.points[route.points.length - 1]
   const routeKey = `${start.x},${start.y}-${end.x},${end.y}-${route.points.length}`
-  const pinTransform =
-    Math.abs(rotation) > 0.1
-      ? `translate(${end.x}, ${end.y}) rotate(${-rotation})`
-      : `translate(${end.x}, ${end.y})`
   return (
     <g id="momo-route-layer" key={routeKey} pointerEvents="none">
       <polyline points={pts} pathLength="1" className="momo-route-line" />
       {/* Points qui défilent vers la destination, une fois le tracé dessiné */}
       <polyline points={pts} className="momo-route-flow" />
       <circle cx={start.x} cy={start.y} r="6" className="momo-route-marker momo-route-marker--start" />
-      {/* Épingle d'arrivée : la pointe touche la porte du local de destination */}
-      <g transform={pinTransform}>
-        <path
-          d="M0 0 C-3 -5.5 -7.5 -10.5 -7.5 -14.8 A7.5 7.5 0 1 1 7.5 -14.8 C7.5 -10.5 3 -5.5 0 0 Z M0 -6.4 C-1.2 -8.9 -3.0 -11.7 -3.0 -14.6 A3.0 3.0 0 1 1 3.0 -14.6 C3.0 -11.7 1.2 -8.9 0 -6.4 Z"
-          fillRule="evenodd"
-          className="momo-route-marker momo-route-marker--end"
-        />
+      {/* Épingle d'arrivée : la pointe touche la porte du local de destination et reste toujours droite */}
+      <g transform={`translate(${end.x}, ${end.y})`}>
+        <g ref={pinRef}>
+          <path
+            d="M0 0 C-3 -5.5 -7.5 -10.5 -7.5 -14.8 A7.5 7.5 0 1 1 7.5 -14.8 C7.5 -10.5 3 -5.5 0 0 Z M0 -6.4 C-1.2 -8.9 -3.0 -11.7 -3.0 -14.6 A3.0 3.0 0 1 1 3.0 -14.6 C3.0 -11.7 1.2 -8.9 0 -6.4 Z"
+            fillRule="evenodd"
+            className="momo-route-marker momo-route-marker--end"
+          />
+        </g>
       </g>
     </g>
   )
@@ -409,6 +407,7 @@ const UserLocationLayer = React.memo(function UserLocationLayer({
           </g>
         )}
 
+        <circle cx="0" cy="1.2" r="9.5" fill="rgba(15, 23, 42, 0.22)" />
         <circle cx="0" cy="0" r="14" className="momo-user-pulse" />
         <circle cx="0" cy="0" r="8.5" className="momo-user-dot-outer" />
         <circle cx="0" cy="0" r="6" className="momo-user-dot-inner" />
@@ -503,8 +502,9 @@ export default function MapCanvas({
     bottom: viewportInsets?.bottom || 0,
   }
   const cameraSvgRef = useRef(null)
-  // Calque séparé pour l'itinéraire : ses animations ne forcent pas à redessiner toute la carte
+  // Calque séparé pour l'itinéraire et les indicateurs animés : évite de redessiner les 1500+ vecteurs de la carte
   const routeSvgRef = useRef(null)
+  const routePinRef = useRef(null)
   const movingTimeoutRef = useRef(null)
   const buildingRoomsWrapperRef = useRef(null)
 
@@ -606,6 +606,10 @@ export default function MapCanvas({
     if (cameraSvgRef.current) cameraSvgRef.current.style.transform = transform
     // Le calque de l'itinéraire suit exactement la même caméra
     if (routeSvgRef.current) routeSvgRef.current.style.transform = transform
+    // Garde l'épingle d'arrivée droite à chaque image pendant la rotation sans re-rendu React
+    if (routePinRef.current) {
+      routePinRef.current.setAttribute('transform', Math.abs(r) > 0.001 ? `rotate(${-r})` : '')
+    }
   }, [])
 
   // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
@@ -1326,8 +1330,38 @@ export default function MapCanvas({
 
   // Quand un itinéraire est calculé, centre la caméra sur le point de départ orientée dans la direction
   // initiale du trajet (vers le haut de l'écran, façon navigation Google Maps).
+  // Quand l'itinéraire est effacé, réoriente la carte à 0° sans dézoomer pour éviter tout changement de calque.
+  const hadRouteRef = useRef(false)
   useEffect(() => {
-    if (!route?.points?.length || !route?.bounds) return
+    if (!route?.points?.length || !route?.bounds) {
+      if (hadRouteRef.current && !route) {
+        hadRouteRef.current = false
+        const el = containerRef.current
+        const minZ = minZoomRef.current
+        if (el && minZ) {
+          const rect = el.getBoundingClientRect()
+          const curRelZoom = currentZoomRef.current / minZ
+          const floorRel = curRelZoom >= roomsVisibleThreshold ? roomsVisibleThreshold * 1.08 : curRelZoom
+          const nextRelZoom = Math.max(floorRel, curRelZoom * 0.75)
+          const needsZoom = Math.abs(nextRelZoom - curRelZoom) > 0.05
+          const needsRot = Math.abs(currentRotationRef.current) > 0.5
+          if (needsZoom || needsRot) {
+            const worldCenter = screenToWorld(
+              rect.width / 2,
+              rect.height / 2,
+              currentPanRef.current,
+              currentZoomRef.current,
+              currentRotationRef.current,
+            )
+            zoomToWorldPoint(worldCenter.x, worldCenter.y, nextRelZoom, {
+              rotationDeg: 0,
+            })
+          }
+        }
+      }
+      return
+    }
+    hadRouteRef.current = true
     const el = containerRef.current
     const minZ = minZoomRef.current
     if (!el || !minZ) return
@@ -2012,7 +2046,22 @@ export default function MapCanvas({
             showCorridorPath={showCorridorPath}
             hasRoute={Boolean(route)}
           />
+        </g>
+      </svg>
 
+      {/* Itinéraire, surbrillances, position mobile et étiquettes dans leur propre calque GPU par-dessus la carte.
+          Les animations et rotations locales ne redessinent ainsi pas les 1500+ formes de la carte. */}
+      <svg
+        ref={routeSvgRef}
+        className={`map-canvas-svg map-canvas-route-svg ${route ? 'has-route' : ''}`}
+        width={MAP_WIDTH}
+        height={MAP_HEIGHT}
+        viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
+        fill="none"
+        style={{ transform: svgTransform }}
+        aria-hidden="true"
+      >
+        <g className="momo-world-camera">
           {/* Highlight overlay for hovered or focused room & selected/hovered pin */}
           {isRoomsVisible && (
             <>
@@ -2039,7 +2088,9 @@ export default function MapCanvas({
             </>
           )}
 
-          {/* Position GPS de l'utilisateur connecté et orientation du gyroscope */}
+          <RouteLayer route={route} pinRef={routePinRef} />
+
+          {/* Position GPS de l'utilisateur connecté et orientation du gyroscope (mobile uniquement) */}
           {userLocation && (
             <UserLocationLayer
               position={userLocation}
@@ -2063,21 +2114,6 @@ export default function MapCanvas({
             />
           )}
         </g>
-      </svg>
-
-      {/* Itinéraire entre le départ et la destination, dans son propre calque GPU par-dessus la carte.
-          Le tracé et les tirets animés ne redessinent ainsi que ce calque, pas les 1000+ formes de la carte. */}
-      <svg
-        ref={routeSvgRef}
-        className={`map-canvas-svg map-canvas-route-svg ${route ? 'has-route' : ''}`}
-        width={MAP_WIDTH}
-        height={MAP_HEIGHT}
-        viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-        fill="none"
-        style={{ transform: svgTransform }}
-        aria-hidden="true"
-      >
-        <RouteLayer route={route} rotation={rotation} />
       </svg>
 
       {/* Bouton boussole : affiché dès que la carte est tournée (mobile et ordinateur) */}

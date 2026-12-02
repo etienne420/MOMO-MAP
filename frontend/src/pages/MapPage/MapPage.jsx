@@ -50,12 +50,12 @@ export default function MapPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(getCurrentUserId()))
   const navigate = useNavigate()
 
-  // Position GPS + gyroscope révélés automatiquement une fois l'utilisateur connecté
-  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn })
-
   // Sur mobile : carte plein écran, itinéraire en haut, barre d'outils et commodités en bas
   const isMobile = useMediaQuery(MOBILE_QUERY)
   const [isSheetOpen, setIsSheetOpen] = useState(true)
+
+  // Position GPS + gyroscope révélés automatiquement une fois l'utilisateur connecté (mobile uniquement)
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && isMobile })
 
   // La carte a son propre zoom : on empêche le navigateur de zoomer toute la page
   usePageZoomLock()
@@ -272,11 +272,11 @@ export default function MapPage() {
         hideOverlayControls={isMobile}
         viewportInsets={viewportInsets}
         controlRef={mapControlsRef}
-        userLocation={userLoc.visible ? userLoc.position : null}
-        userHeading={userLoc.heading}
+        userLocation={isMobile && userLoc.visible ? userLoc.position : null}
+        userHeading={isMobile ? userLoc.heading : null}
         userAccuracy={userLoc.accuracySvg}
         isUserCorrecting={userLoc.isCorrecting}
-        onLocate={isLoggedIn ? handleLocate : null}
+        onLocate={isMobile && isLoggedIn ? handleLocate : null}
       />
 
       {isDevMode && (

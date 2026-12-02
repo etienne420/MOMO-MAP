@@ -278,7 +278,7 @@
   stroke: #10b981;
   stroke-width: 2.4px;
   stroke-linejoin: round;
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease;
 }
 
 .momo-room-highlight.is-selected {
@@ -731,7 +731,6 @@
 
 .momo-user-dot-outer {
   fill: #ffffff;
-  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.35));
 }
 
 .momo-user-dot-inner {
