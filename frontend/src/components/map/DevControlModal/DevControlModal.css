@@ -39,6 +39,18 @@
   gap: 8px;
 }
 
+.dev-modal-card__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dev-modal-clear-btn {
+  background: var(--color-primary-light, #e8f5ec);
+  border-color: var(--color-primary, #1e6b37);
+  color: var(--color-primary, #1e6b37);
+}
+
 .dev-modal-card__title {
   font-size: 12px;
   font-weight: 600;
@@ -157,6 +169,29 @@
   background: var(--color-primary-light, #e8f5ec);
 }
 
+.dev-modal-row__check {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--color-border-input, #cbd5e1);
+  background: var(--color-surface, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dev-modal-row__check.is-checked {
+  background: var(--color-primary, #1e6b37);
+  border-color: var(--color-primary, #1e6b37);
+}
+
 .dev-modal-row__swatch {
   width: 8px;
   height: 8px;
@@ -228,4 +263,111 @@
   justify-content: space-between;
   gap: 6px;
   margin-top: 2px;
+}
+
+.dev-edit-status {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--color-text-muted, #64748b);
+}
+
+.dev-edit-status.is-saved {
+  color: #15803d;
+}
+
+.dev-edit-status.is-error {
+  color: #dc2626;
+}
+
+.dev-edit-field.is-disabled .dev-modal-search {
+  opacity: 0.65;
+  cursor: not-allowed;
+  background: var(--color-surface-muted, #e2e8f0);
+}
+
+/* ==========================================================================
+   Mobile : console compacte en bas au-dessus de la barre d'outils
+   ========================================================================== */
+@media (max-width: 768px) {
+  .dev-modal-dock {
+    position: fixed;
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    z-index: 32;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .dev-modal-dock .dev-modal-card,
+  .dev-modal-dock .dev-edit-card {
+    width: 100%;
+    max-width: none;
+    padding: 8px 10px;
+    border-radius: 14px;
+    max-height: 44vh;
+  }
+
+  .dev-modal-dock .dev-edit-card {
+    max-height: 36vh;
+  }
+
+  .dev-modal-dock .dev-modal-card__close {
+    width: 30px;
+    height: 30px;
+    font-size: 17px;
+    border-radius: 8px;
+  }
+
+  .dev-modal-dock .dev-modal-search {
+    height: 36px;
+    font-size: 16px; /* 16px évite le zoom automatique sur Safari iOS */
+    border-radius: 10px;
+    padding: 0 10px;
+  }
+
+  .dev-modal-dock .dev-modal-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+  }
+
+  .dev-modal-dock .dev-modal-filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dev-modal-dock .dev-modal-filter-btn {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 11px;
+    border-radius: 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .dev-modal-dock .dev-modal-row {
+    font-size: 12px;
+    gap: 8px;
+    padding: 0 9px;
+  }
+
+  .dev-modal-dock .dev-modal-row__check {
+    width: 16px;
+    height: 16px;
+  }
+
+  .dev-modal-dock .dev-edit-color-picker {
+    width: 36px;
+    height: 36px;
+  }
+
+  .dev-modal-dock .dev-edit-actions .dev-modal-filter-btn {
+    flex: 1;
+    min-height: 34px;
+    font-size: 12px;
+  }
 }
