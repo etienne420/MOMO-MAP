@@ -280,3 +280,31 @@ export function findRoute(fromText, toText) {
     },
   }
 }
+
+// Calcule un itinéraire depuis une position SVG arbitraire (ex. position GPS de l'utilisateur)
+// vers un local de destination.
+export function findRouteFromPoint(startPoint, toText) {
+  if (!startPoint || !Number.isFinite(startPoint.x) || !Number.isFinite(startPoint.y)) {
+    return { error: 'Position de départ indisponible.' }
+  }
+  const to = resolveRoom(toText)
+  if (!to) return { error: `Local introuvable : ${String(toText).trim()}` }
+
+  const result = shortestPath([{ x: startPoint.x, y: startPoint.y }], roomAnchors(to))
+  if (!result || result.points.length < 2) return { error: 'Aucun trajet trouvé vers ce local.' }
+
+  const xs = result.points.map((p) => p.x)
+  const ys = result.points.map((p) => p.y)
+  return {
+    fromId: 'Ma position',
+    toId: to.id,
+    points: result.points,
+    length: result.length,
+    bounds: {
+      minX: Math.min(...xs),
+      minY: Math.min(...ys),
+      maxX: Math.max(...xs),
+      maxY: Math.max(...ys),
+    },
+  }
+}

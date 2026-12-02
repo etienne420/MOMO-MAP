@@ -25,6 +25,7 @@ import {
 } from '../../utils/vectorOverrides'
 import useMediaQuery, { MOBILE_QUERY } from '../../hooks/useMediaQuery'
 import usePageZoomLock from '../../hooks/usePageZoomLock'
+import useUserLocationAndGyro from '../../hooks/useUserLocationAndGyro'
 import { applyUiTheme, getCachedTheme } from '../../utils/theme'
 import './MapPage.css'
 
@@ -46,7 +47,11 @@ export default function MapPage() {
   const [devViewNames, setDevViewNames] = useState(() => initialDevView.devViewNames)
   const [isDevModalOpen, setIsDevModalOpen] = useState(false)
   const [vectorOverrides, setVectorOverrides] = useState(() => loadVectorOverrides())
+  const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(getCurrentUserId()))
   const navigate = useNavigate()
+
+  // Position GPS + gyroscope révélés automatiquement une fois l'utilisateur connecté
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn })
 
   // Sur mobile : carte plein écran, itinéraire en haut, barre d'outils et commodités en bas
   const isMobile = useMediaQuery(MOBILE_QUERY)
@@ -99,9 +104,16 @@ export default function MapPage() {
   }
 
   useEffect(() => {
-    if (!getCurrentUserId()) return
+    const syncAuth = () => setIsLoggedIn(Boolean(getCurrentUserId()))
+    syncAuth()
+    if (!getCurrentUserId()) {
+      window.addEventListener('focus', syncAuth)
+      return () => window.removeEventListener('focus', syncAuth)
+    }
 
     const load = () => {
+      syncAuth()
+      if (!getCurrentUserId()) return
       fetchCurrentUser()
         .then((u) => {
           // themeActuel est peuplé par GET /api/users/:uid (objet Theme complet)
@@ -213,6 +225,21 @@ export default function MapPage() {
     setPickingField((prev) => (prev === field ? null : field))
   }, [])
 
+  const { refreshLocation, position: userPosition } = userLoc
+
+  const handleLocate = useCallback(async () => {
+    if (isMobile) setIsSheetOpen(false)
+    if (!isLoggedIn) {
+      mapControlsRef.current?.recenter()
+      return
+    }
+    const updated = await refreshLocation()
+    const targetPos = updated?.position || userPosition
+    if (targetPos) {
+      mapControlsRef.current?.focusLocation(targetPos)
+    }
+  }, [isLoggedIn, isMobile, refreshLocation, userPosition])
+
   const devToggle = isDevMode && (
     <button
       type="button"
@@ -245,6 +272,11 @@ export default function MapPage() {
         hideOverlayControls={isMobile}
         viewportInsets={viewportInsets}
         controlRef={mapControlsRef}
+        userLocation={userLoc.visible ? userLoc.position : null}
+        userHeading={userLoc.heading}
+        userAccuracy={userLoc.accuracySvg}
+        isUserCorrecting={userLoc.isCorrecting}
+        onLocate={isLoggedIn ? handleLocate : null}
       />
 
       {isDevMode && (
@@ -279,14 +311,14 @@ export default function MapPage() {
               pickingField={pickingField}
               onTogglePick={handleTogglePick}
               pickedRoom={pickedRoom}
+              userLocation={userLoc.visible ? userLoc.position : null}
             />
           </header>
 
           {/* Bas : barre d'outils + panneau des commodités */}
           <div ref={mobileBottomRef} className="map-mobile-bottom">
             <MobileToolbar
-              onChangeView={() => mapControlsRef.current?.advanceStage()}
-              onRecenter={() => mapControlsRef.current?.recenter()}
+              onLocate={handleLocate}
               onOpenSettings={() => navigate('/settings')}
               onOpenShop={() => navigate('/shop')}
               onOpenProfile={() => navigate('/settings')}
@@ -364,6 +396,7 @@ export default function MapPage() {
             pickingField={pickingField}
             onTogglePick={handleTogglePick}
             pickedRoom={pickedRoom}
+            userLocation={userLoc.visible ? userLoc.position : null}
           />
           <AmenitiesPanel
             activeAmenityId={activeAmenityId}

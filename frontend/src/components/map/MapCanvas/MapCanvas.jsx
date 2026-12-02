@@ -10,7 +10,78 @@ import React, {
 import mapFinalSvgRaw from '../../../assets/map/MAP-FINAL.svg?raw'
 import momoRoomsData from '../../../assets/map/momo-main-rooms.json'
 import { getMapThemeVars } from '../../../utils/theme'
+import {
+  MAP_ROTATION_FROM_NORTH_DEG,
+  compassHeadingToSvgUpDeg,
+  normalizeAngleSigned,
+  shortestAngleDelta,
+  svgDirectionToCameraRotationDeg,
+} from '../../../utils/geoCalibration'
 import './MapCanvas.css'
+
+const DEG_TO_RAD = Math.PI / 180
+const RAD_TO_DEG = 180 / Math.PI
+const TWO_FINGER_ROTATE_DEADZONE_DEG = 4
+
+function screenToWorld(sx, sy, pan, zoom, rotDeg = 0) {
+  if (!zoom) return { x: 0, y: 0 }
+  const dx = sx - pan.x
+  const dy = sy - pan.y
+  if (Math.abs(rotDeg) < 1e-6) {
+    return { x: dx / zoom, y: dy / zoom }
+  }
+  const rad = rotDeg * DEG_TO_RAD
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return {
+    x: (dx * cos + dy * sin) / zoom,
+    y: (-dx * sin + dy * cos) / zoom,
+  }
+}
+
+function panForWorldAtScreen(wx, wy, sx, sy, zoom, rotDeg = 0) {
+  if (Math.abs(rotDeg) < 1e-6) {
+    return {
+      x: sx - wx * zoom,
+      y: sy - wy * zoom,
+    }
+  }
+  const rad = rotDeg * DEG_TO_RAD
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return {
+    x: sx - zoom * (wx * cos - wy * sin),
+    y: sy - zoom * (wx * sin + wy * cos),
+  }
+}
+
+// Extrait la direction initiale significative d'un itinéraire (évite un micro-segment de porte)
+function getRouteInitialDirection(points, lookAheadSvg = 35) {
+  if (!points || points.length < 2) return null
+  const start = points[0]
+  let acc = 0
+  let target = points[points.length - 1]
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1]
+    const curr = points[i]
+    const segLen = Math.hypot(curr.x - prev.x, curr.y - prev.y)
+    if (acc + segLen >= lookAheadSvg && segLen > 1e-4) {
+      const remain = lookAheadSvg - acc
+      const t = remain / segLen
+      target = {
+        x: prev.x + (curr.x - prev.x) * t,
+        y: prev.y + (curr.y - prev.y) * t,
+      }
+      break
+    }
+    acc += segLen
+  }
+  const dx = target.x - start.x
+  const dy = target.y - start.y
+  const len = Math.hypot(dx, dy)
+  if (len < 1e-3) return null
+  return { dx, dy, lookPoint: target }
+}
 
 const MAP_WIDTH = momoRoomsData.viewBox.width // 5483
 const MAP_HEIGHT = momoRoomsData.viewBox.height // 4446
@@ -246,23 +317,89 @@ const RoomHighlightLayer = React.memo(function RoomHighlightLayer({
 })
 
 // Itinéraire calculé (utils/routing.js) : tracé le long du couloir, de porte à porte
-const RouteLayer = React.memo(function RouteLayer({ route }) {
+const RouteLayer = React.memo(function RouteLayer({ route, rotation = 0 }) {
   if (!route?.points?.length) return null
   const pts = route.points.map((p) => `${p.x},${p.y}`).join(' ')
   const start = route.points[0]
   const end = route.points[route.points.length - 1]
   const routeKey = `${start.x},${start.y}-${end.x},${end.y}-${route.points.length}`
+  const pinTransform =
+    Math.abs(rotation) > 0.1
+      ? `translate(${end.x}, ${end.y}) rotate(${-rotation})`
+      : `translate(${end.x}, ${end.y})`
   return (
     <g id="momo-route-layer" key={routeKey} pointerEvents="none">
       <polyline points={pts} pathLength="1" className="momo-route-line" />
       <circle cx={start.x} cy={start.y} r="6" className="momo-route-marker momo-route-marker--start" />
       {/* Épingle d'arrivée : la pointe touche la porte du local de destination */}
-      <g transform={`translate(${end.x}, ${end.y})`}>
+      <g transform={pinTransform}>
         <path
           d="M0 0 C-3 -5.5 -7.5 -10.5 -7.5 -14.8 A7.5 7.5 0 1 1 7.5 -14.8 C7.5 -10.5 3 -5.5 0 0 Z M0 -6.4 C-1.2 -8.9 -3.0 -11.7 -3.0 -14.6 A3.0 3.0 0 1 1 3.0 -14.6 C3.0 -11.7 1.2 -8.9 0 -6.4 Z"
           fillRule="evenodd"
           className="momo-route-marker momo-route-marker--end"
         />
+      </g>
+    </g>
+  )
+})
+
+// Position en direct de l'utilisateur + cône directionnel du gyroscope (calibré sur le Nord vrai)
+const UserLocationLayer = React.memo(function UserLocationLayer({
+  position,
+  heading,
+  accuracy = 32,
+  zoom = 1,
+  isCorrecting = false,
+}) {
+  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null
+  // Garde le point bleu et le cône bien lisibles à tous les niveaux de zoom (étapes 1 à 4)
+  const invScale = Math.max(0.28, Math.min(2.6, 1 / Math.max(zoom, 0.25)))
+  const clampedAccuracy = Math.max(12, Math.min(180, accuracy))
+  const coneRotation =
+    typeof heading === 'number' && Number.isFinite(heading)
+      ? compassHeadingToSvgUpDeg(heading)
+      : null
+
+  return (
+    <g
+      id="momo-user-location-layer"
+      className={`momo-user-location ${isCorrecting ? 'is-correcting' : ''}`}
+      transform={`translate(${position.x}, ${position.y})`}
+      pointerEvents="none"
+    >
+      <defs>
+        <radialGradient id="momo-user-cone-grad" cx="50%" cy="100%" r="100%" fx="50%" fy="100%">
+          <stop offset="0%" stopColor="#2563eb" stopOpacity="0.52" />
+          <stop offset="55%" stopColor="#3b82f6" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Halo de précision GPS en unités monde */}
+      <circle cx="0" cy="0" r={clampedAccuracy} className="momo-user-accuracy" />
+
+      {/* Marqueur mis à l'échelle pour rester net quel que soit le zoom */}
+      <g transform={`scale(${invScale})`}>
+        {coneRotation !== null && (
+          <g transform={`rotate(${coneRotation})`} className="momo-user-cone-group">
+            <path
+              d="M 0 0 L -28 -64 A 70 70 0 0 1 28 -64 Z"
+              fill="url(#momo-user-cone-grad)"
+              className="momo-user-cone"
+            />
+            <path
+              d="M -28 -64 A 70 70 0 0 1 28 -64"
+              fill="none"
+              stroke="#2563eb"
+              strokeOpacity="0.35"
+              strokeWidth="1.4"
+            />
+          </g>
+        )}
+
+        <circle cx="0" cy="0" r="14" className="momo-user-pulse" />
+        <circle cx="0" cy="0" r="8.5" className="momo-user-dot-outer" />
+        <circle cx="0" cy="0" r="6" className="momo-user-dot-inner" />
       </g>
     </g>
   )
@@ -275,7 +412,9 @@ const RoomLabelsLayer = React.memo(function RoomLabelsLayer({
   focusedRoomId,
   selectedRoomId,
   roomOverrides,
+  rotation = 0,
 }) {
+  const counterRotate = Math.abs(rotation) > 0.1
   return (
     <g
       id="momo-room-names-layer"
@@ -291,11 +430,14 @@ const RoomLabelsLayer = React.memo(function RoomLabelsLayer({
         const displayText = override?.label ?? (room.label || room.id)
         const fontSize = override?.fontSize ?? room.fontSize
         const textStyle = override?.textColor ? { fill: override.textColor } : undefined
+        const labelTransform = counterRotate
+          ? `translate(${room.cx}, ${room.cy}) rotate(${-rotation})`
+          : `translate(${room.cx}, ${room.cy})`
         return (
           <g
             key={`label-${room.id}`}
             className={`momo-room-label-group ${isHighlighted ? 'is-highlighted' : ''}`}
-            transform={`translate(${room.cx}, ${room.cy})`}
+            transform={labelTransform}
           >
             <text
               x="0"
@@ -333,8 +475,14 @@ export default function MapCanvas({
   hideOverlayControls = false,
   // Zones de l'écran couvertes par l'interface (px) : la caméra centre la carte dans l'espace libre
   viewportInsets = null,
-  // Commandes de la caméra pour la barre d'outils mobile : { recenter(), advanceStage() }
+  // Commandes de la caméra : { recenter(), advanceStage(), focusLocation(), resetRotation() }
   controlRef = null,
+  // Position en direct de l'utilisateur connecté et orientation du gyroscope
+  userLocation = null,
+  userHeading = null,
+  userAccuracy = 32,
+  isUserCorrecting = false,
+  onLocate = null,
 }) {
   const containerRef = useRef(null)
   const insetsRef = useRef({ top: 0, bottom: 0 })
@@ -356,6 +504,7 @@ export default function MapCanvas({
   const [minZoom, setMinZoom] = useState(0.35)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(0.35)
+  const [rotation, setRotation] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
   const [hoveredRoomId, setHoveredRoomId] = useState(null)
   const [hoveredPinId, setHoveredPinId] = useState(null)
@@ -398,8 +547,10 @@ export default function MapCanvas({
   }, [onExploreStart])
   const currentPanRef = useRef({ x: 0, y: 0 })
   const currentZoomRef = useRef(0.35)
+  const currentRotationRef = useRef(0)
   const targetPanRef = useRef({ x: 0, y: 0 })
   const targetZoomRef = useRef(0.35)
+  const targetRotationRef = useRef(0)
   const rafIdRef = useRef(null)
   const lastFrameTimeRef = useRef(0)
   const minZoomRef = useRef(0.35)
@@ -410,8 +561,10 @@ export default function MapCanvas({
 
   const initialTouchDistanceRef = useRef(null)
   const initialTouchZoomRef = useRef(0.35)
-  const initialTouchCenterRef = useRef({ x: 0, y: 0 })
-  const initialTouchPanRef = useRef({ x: 0, y: 0 })
+  const initialTouchAngleRef = useRef(0)
+  const initialTouchRotationRef = useRef(0)
+  const initialTouchAnchorWorldRef = useRef({ x: 0, y: 0 })
+  const touchRotationUnlockedRef = useRef(false)
   const wheelGestureRef = useRef({
     lastTime: 0,
     screenX: 0,
@@ -423,9 +576,10 @@ export default function MapCanvas({
   // Direct DOM transform updater - applies the camera as a CSS transform on the <svg> element.
   // A CSS transform lets the browser composite the map on the GPU instead of re-rasterizing
   // every SVG path on each frame (big win on older / integrated GPUs).
-  const applyCameraTransform = useCallback((p, z) => {
+  const applyCameraTransform = useCallback((p, z, r = currentRotationRef.current) => {
     if (cameraSvgRef.current) {
-      cameraSvgRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${z})`
+      const rotStr = Math.abs(r) > 0.001 ? ` rotate(${r}deg)` : ''
+      cameraSvgRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)${rotStr} scale(${z})`
     }
   }, [])
 
@@ -456,7 +610,7 @@ export default function MapCanvas({
 
   // Prevent React re-renders (e.g. room hover/label sync) from briefly resetting the 60fps RAF camera transform
   useLayoutEffect(() => {
-    applyCameraTransform(currentPanRef.current, currentZoomRef.current)
+    applyCameraTransform(currentPanRef.current, currentZoomRef.current, currentRotationRef.current)
   })
 
   // Imperatively apply control-panel overrides (color, stroke, visibility) without re-rendering SVG markup
@@ -536,43 +690,83 @@ export default function MapCanvas({
 
   // Clamp pan so:
   // 1) At minZoom (1.0x), the user cannot pan or unzoom outside the 5483x4446 Layer 1 boundaries.
-  // 2) As zoom approaches insetCoverZoom, the allowed bounds smoothly converge to SAFE_INSET
-  const clampPan = useCallback((candidatePan, targetZoom, vp = viewportSizeRef.current) => {
-    const outerCoverZoom = Math.max(vp.width / MAP_WIDTH, vp.height / MAP_HEIGHT)
-    const insetCoverZoom = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
+  // 2) As zoom approaches insetCoverZoom, the allowed bounds smoothly converge to SAFE_INSET.
+  // 3) Supports arbitrary camera rotation rotDeg seamlessly via rotated viewport extents.
+  const clampPan = useCallback(
+    (candidatePan, targetZoom, vp = viewportSizeRef.current, rotDeg = currentRotationRef.current) => {
+      const outerCoverZoom = Math.max(vp.width / MAP_WIDTH, vp.height / MAP_HEIGHT)
+      const insetCoverZoom = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
 
-    const zoomSpan = Math.max(insetCoverZoom - outerCoverZoom, 0.0001)
-    const t = Math.min(Math.max((targetZoom - outerCoverZoom) / zoomSpan, 0), 1)
+      const zoomSpan = Math.max(insetCoverZoom - outerCoverZoom, 0.0001)
+      const t = Math.min(Math.max((targetZoom - outerCoverZoom) / zoomSpan, 0), 1)
 
-    const worldMinX = SAFE_INSET.minX * t
-    const worldMaxX = MAP_WIDTH + (SAFE_INSET.maxX - MAP_WIDTH) * t
-    const worldMinY = SAFE_INSET.minY * t
-    const worldMaxY = MAP_HEIGHT + (SAFE_INSET.maxY - MAP_HEIGHT) * t
+      const worldMinX = SAFE_INSET.minX * t
+      const worldMaxX = MAP_WIDTH + (SAFE_INSET.maxX - MAP_WIDTH) * t
+      const worldMinY = SAFE_INSET.minY * t
+      const worldMaxY = MAP_HEIGHT + (SAFE_INSET.maxY - MAP_HEIGHT) * t
 
-    const boxScreenW = (worldMaxX - worldMinX) * targetZoom
-    const boxScreenH = (worldMaxY - worldMinY) * targetZoom
+      if (Math.abs(rotDeg) < 0.01) {
+        const boxScreenW = (worldMaxX - worldMinX) * targetZoom
+        const boxScreenH = (worldMaxY - worldMinY) * targetZoom
 
-    let minX = vp.width - worldMaxX * targetZoom
-    let maxX = -worldMinX * targetZoom
-    if (boxScreenW <= vp.width) {
-      const worldCenterX = (worldMinX + worldMaxX) / 2
-      minX = vp.width / 2 - worldCenterX * targetZoom
-      maxX = minX
-    }
+        let minX = vp.width - worldMaxX * targetZoom
+        let maxX = -worldMinX * targetZoom
+        if (boxScreenW <= vp.width) {
+          const worldCenterX = (worldMinX + worldMaxX) / 2
+          minX = vp.width / 2 - worldCenterX * targetZoom
+          maxX = minX
+        }
 
-    let minY = vp.height - worldMaxY * targetZoom
-    let maxY = -worldMinY * targetZoom
-    if (boxScreenH <= vp.height) {
-      const worldCenterY = (worldMinY + worldMaxY) / 2
-      minY = vp.height / 2 - worldCenterY * targetZoom
-      maxY = minY
-    }
+        let minY = vp.height - worldMaxY * targetZoom
+        let maxY = -worldMinY * targetZoom
+        if (boxScreenH <= vp.height) {
+          const worldCenterY = (worldMinY + worldMaxY) / 2
+          minY = vp.height / 2 - worldCenterY * targetZoom
+          maxY = minY
+        }
 
-    return {
-      x: Math.min(Math.max(candidatePan.x, minX), maxX),
-      y: Math.min(Math.max(candidatePan.y, minY), maxY),
-    }
-  }, [])
+        return {
+          x: Math.min(Math.max(candidatePan.x, minX), maxX),
+          y: Math.min(Math.max(candidatePan.y, minY), maxY),
+        }
+      }
+
+      // Généralisation exacte avec rotation : borne le centre écran projeté en coordonnées monde
+      const rad = rotDeg * DEG_TO_RAD
+      const absCos = Math.abs(Math.cos(rad))
+      const absSin = Math.abs(Math.sin(rad))
+      const halfW = (vp.width * absCos + vp.height * absSin) / (2 * Math.max(targetZoom, 0.0001))
+      const halfH = (vp.width * absSin + vp.height * absCos) / (2 * Math.max(targetZoom, 0.0001))
+
+      const centerWorld = screenToWorld(vp.width / 2, vp.height / 2, candidatePan, targetZoom, rotDeg)
+
+      const boxW = worldMaxX - worldMinX
+      const boxH = worldMaxY - worldMinY
+      let clampedCenterX = centerWorld.x
+      if (boxW <= halfW * 2) {
+        clampedCenterX = (worldMinX + worldMaxX) / 2
+      } else {
+        clampedCenterX = Math.min(Math.max(centerWorld.x, worldMinX + halfW), worldMaxX - halfW)
+      }
+
+      let clampedCenterY = centerWorld.y
+      if (boxH <= halfH * 2) {
+        clampedCenterY = (worldMinY + worldMaxY) / 2
+      } else {
+        clampedCenterY = Math.min(Math.max(centerWorld.y, worldMinY + halfH), worldMaxY - halfH)
+      }
+
+      return panForWorldAtScreen(
+        clampedCenterX,
+        clampedCenterY,
+        vp.width / 2,
+        vp.height / 2,
+        targetZoom,
+        rotDeg,
+      )
+    },
+    [],
+  )
 
   const stopCameraAnimation = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -612,25 +806,36 @@ export default function MapCanvas({
       const tgtZ = targetZoomRef.current
       const curP = currentPanRef.current
       const tgtP = targetPanRef.current
+      const curR = currentRotationRef.current
+      const tgtR = targetRotationRef.current
 
       const zoomDiff = tgtZ - curZ
       const panDiffX = tgtP.x - curP.x
       const panDiffY = tgtP.y - curP.y
+      const rotDiff = shortestAngleDelta(curR, tgtR)
 
       // Snap to target when very close
-      if (Math.abs(zoomDiff) < 0.00015 && Math.hypot(panDiffX, panDiffY) < 0.25) {
-        const finalPan = clampPan(tgtP, tgtZ, viewportSizeRef.current)
+      if (
+        Math.abs(zoomDiff) < 0.00015 &&
+        Math.hypot(panDiffX, panDiffY) < 0.25 &&
+        Math.abs(rotDiff) < 0.08
+      ) {
+        const finalRot = normalizeAngleSigned(tgtR)
+        const finalPan = clampPan(tgtP, tgtZ, viewportSizeRef.current, finalRot)
         currentZoomRef.current = tgtZ
         currentPanRef.current = finalPan
+        currentRotationRef.current = finalRot
         targetPanRef.current = finalPan
+        targetRotationRef.current = finalRot
 
-        applyCameraTransform(finalPan, tgtZ)
+        applyCameraTransform(finalPan, tgtZ, finalRot)
         const finalStage = getStageStep(tgtZ)
         updateDataAttributes(tgtZ, finalStage)
         currentStageRef.current = finalStage
 
         setZoom(tgtZ)
         setPan(finalPan)
+        setRotation(finalRot)
         rafIdRef.current = null
         lastFrameTimeRef.current = 0
         setMoving(false)
@@ -638,20 +843,23 @@ export default function MapCanvas({
       }
 
       const nextZ = curZ + zoomDiff * alpha
+      const nextR = normalizeAngleSigned(curR + rotDiff * alpha)
       const nextP = clampPan(
         {
           x: curP.x + panDiffX * alpha,
           y: curP.y + panDiffY * alpha,
         },
         nextZ,
-        viewportSizeRef.current
+        viewportSizeRef.current,
+        nextR,
       )
 
       currentZoomRef.current = nextZ
       currentPanRef.current = nextP
+      currentRotationRef.current = nextR
 
       // Zero-re-render direct DOM update
-      applyCameraTransform(nextP, nextZ)
+      applyCameraTransform(nextP, nextZ, nextR)
       const stageNow = getStageStep(nextZ)
 
       // Commit React state only when crossing a stage threshold. Room labels are refreshed once
@@ -661,6 +869,7 @@ export default function MapCanvas({
         updateDataAttributes(nextZ, stageNow)
         setZoom(nextZ)
         setPan(nextP)
+        setRotation(nextR)
       }
 
       rafIdRef.current = requestAnimationFrame(step)
@@ -715,25 +924,31 @@ export default function MapCanvas({
         targetZoomRef.current = fit.minZoom
         currentPanRef.current = fit.pan
         targetPanRef.current = fit.pan
-        applyCameraTransform(fit.pan, fit.minZoom)
+        currentRotationRef.current = 0
+        targetRotationRef.current = 0
+        applyCameraTransform(fit.pan, fit.minZoom, 0)
         const stage = getStageStep(fit.minZoom, fit.viewport)
         currentStageRef.current = stage
         updateDataAttributes(fit.minZoom, stage)
         setZoom(fit.minZoom)
         setPan(fit.pan)
+        setRotation(0)
       } else {
         const nextZoom = Math.max(targetZoomRef.current, fit.minZoom)
-        const nextPan = clampPan(targetPanRef.current, nextZoom, fit.viewport)
+        const nextRot = targetRotationRef.current
+        const nextPan = clampPan(targetPanRef.current, nextZoom, fit.viewport, nextRot)
         currentZoomRef.current = nextZoom
         targetZoomRef.current = nextZoom
         currentPanRef.current = nextPan
         targetPanRef.current = nextPan
-        applyCameraTransform(nextPan, nextZoom)
+        currentRotationRef.current = nextRot
+        applyCameraTransform(nextPan, nextZoom, nextRot)
         const stage = getStageStep(nextZoom, fit.viewport)
         currentStageRef.current = stage
         updateDataAttributes(nextZoom, stage)
         setZoom(nextZoom)
         setPan(nextPan)
+        setRotation(nextRot)
       }
     }
 
@@ -780,16 +995,19 @@ export default function MapCanvas({
     isRoomsVisibleRef.current = isRoomsVisible
   }, [isRoomsVisible])
 
-  // Calculate current viewport center and visible bounds in SVG world coordinates
+  // Calculate current viewport center and visible bounds in SVG world coordinates (supports rotation)
   const visibleWorldBounds = useMemo(() => {
-    const minX = -pan.x / zoom
-    const minY = -pan.y / zoom
-    const maxX = (viewportSize.width - pan.x) / zoom
-    const maxY = (viewportSize.height - pan.y) / zoom
-    const centerX = (minX + maxX) / 2
-    const centerY = (minY + maxY) / 2
-    return { minX, minY, maxX, maxY, centerX, centerY }
-  }, [pan, zoom, viewportSize])
+    const c1 = screenToWorld(0, 0, pan, zoom, rotation)
+    const c2 = screenToWorld(viewportSize.width, 0, pan, zoom, rotation)
+    const c3 = screenToWorld(viewportSize.width, viewportSize.height, pan, zoom, rotation)
+    const c4 = screenToWorld(0, viewportSize.height, pan, zoom, rotation)
+    const minX = Math.min(c1.x, c2.x, c3.x, c4.x)
+    const maxX = Math.max(c1.x, c2.x, c3.x, c4.x)
+    const minY = Math.min(c1.y, c2.y, c3.y, c4.y)
+    const maxY = Math.max(c1.y, c2.y, c3.y, c4.y)
+    const center = screenToWorld(viewportSize.width / 2, viewportSize.height / 2, pan, zoom, rotation)
+    return { minX, minY, maxX, maxY, centerX: center.x, centerY: center.y }
+  }, [pan, zoom, rotation, viewportSize])
 
   // Filter rooms that should display their vector name based on zoom level, screen size, hover, or focus
   const visibleRoomLabels = useMemo(() => {
@@ -882,35 +1100,48 @@ export default function MapCanvas({
     return result
   }, [hoveredRoomId, focusedRoomId, selectedRoomId])
 
-  // Zoom to a specific SVG world coordinate (x, y) with a target relativeZoom
+  // Zoom to a specific SVG world coordinate (x, y) with optional target rotation and screen anchor ratio
   const zoomToWorldPoint = useCallback(
-    (worldX, worldY, targetRelZoom) => {
+    (worldX, worldY, targetRelZoom, options = {}) => {
       const el = containerRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
       const sidebarOffset = rect.width > 768 ? 260 : 0
       const { top, bottom } = insetsRef.current
-      const targetScreenX = sidebarOffset + (rect.width - sidebarOffset) / 2
-      const targetScreenY = top + Math.max(rect.height - top - bottom, 0) / 2
+      const freeW = Math.max(rect.width - sidebarOffset, 0)
+      const freeH = Math.max(rect.height - top - bottom, 0)
+      const anchorXRatio = typeof options.anchorXRatio === 'number' ? options.anchorXRatio : 0.5
+      const anchorYRatio = typeof options.anchorYRatio === 'number' ? options.anchorYRatio : 0.5
+      const targetScreenX = sidebarOffset + freeW * anchorXRatio
+      const targetScreenY = top + freeH * anchorYRatio
+
+      const nextRot =
+        typeof options.rotationDeg === 'number'
+          ? normalizeAngleSigned(options.rotationDeg)
+          : targetRotationRef.current
 
       const clampedZoom = Math.min(
         Math.max(minZoomRef.current * targetRelZoom, minZoomRef.current),
-        minZoomRef.current * MAX_RELATIVE_ZOOM
+        minZoomRef.current * MAX_RELATIVE_ZOOM,
       )
 
-      const rawPan = {
-        x: targetScreenX - worldX * clampedZoom,
-        y: targetScreenY - worldY * clampedZoom,
-      }
-
       const nextZoom = parseFloat(clampedZoom.toFixed(5))
-      const nextPan = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height })
+      const rawPan = panForWorldAtScreen(
+        worldX,
+        worldY,
+        targetScreenX,
+        targetScreenY,
+        nextZoom,
+        nextRot,
+      )
+      const nextPan = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height }, nextRot)
 
       targetZoomRef.current = nextZoom
       targetPanRef.current = nextPan
+      targetRotationRef.current = nextRot
       startCameraAnimation()
     },
-    [clampPan, startCameraAnimation]
+    [clampPan, startCameraAnimation],
   )
 
   // If parent selects a room (e.g., via search or dev panel), smoothly zoom to that room
@@ -937,25 +1168,43 @@ export default function MapCanvas({
     }
   }, [selectedPinId, zoomToWorldPoint])
 
-  // Quand un itinéraire est calculé, cadrer la caméra pour voir tout le trajet
+  // Quand un itinéraire est calculé, centre la caméra sur le point de départ orientée dans la direction
+  // initiale du trajet (vers le haut de l'écran, façon navigation Google Maps).
   useEffect(() => {
-    if (!route?.bounds) return
+    if (!route?.points?.length || !route?.bounds) return
     const el = containerRef.current
     const minZ = minZoomRef.current
     if (!el || !minZ) return
     const rect = el.getBoundingClientRect()
     const sidebarOffset = rect.width > 768 ? 260 : 0
     const { top, bottom } = insetsRef.current
-    const pad = rect.width > 640 ? 80 : 32
+    const pad = rect.width > 640 ? 72 : 28
     const availW = Math.max(rect.width - sidebarOffset - pad * 2, 120)
-    const reservedBottom = hideOverlayControls ? 0 : 60 // 60 = pastille d'étape en bas
+    const reservedBottom = hideOverlayControls ? 0 : 60
     const availH = Math.max(rect.height - top - bottom - pad * 2 - reservedBottom, 120)
+
+    const start = route.points[0]
+    const dir = getRouteInitialDirection(route.points, 42)
+    const targetRot = dir
+      ? svgDirectionToCameraRotationDeg(dir.dx, dir.dy)
+      : targetRotationRef.current
+
+    // Calcule un zoom suffisant pour voir les locaux/couloirs dès le départ et le chemin devant soi
     const { minX, minY, maxX, maxY } = route.bounds
-    const fitZoom = Math.min(availW / Math.max(maxX - minX, 1), availH / Math.max(maxY - minY, 1))
-    const insetCoverZ = Math.max(rect.width / SAFE_INSET.width, rect.height / SAFE_INSET.height)
-    const relZoom = Math.min(Math.max(fitZoom, insetCoverZ * 1.02) / minZ, 8)
-    zoomToWorldPoint((minX + maxX) / 2, (minY + maxY) / 2, relZoom)
-  }, [route, zoomToWorldPoint, hideOverlayControls])
+    const routeSpan = Math.hypot(maxX - minX, maxY - minY)
+    const fitZoom = Math.min(availW / Math.max(routeSpan * 0.55, 110), availH / Math.max(routeSpan * 0.68, 130))
+    const minNavZoom = minZ * Math.max(roomsVisibleThreshold * 1.2, 3.2)
+    const maxNavZoom = minZ * 6.5
+    const desiredZoom = Math.min(Math.max(fitZoom, minNavZoom), maxNavZoom)
+    const relZoom = desiredZoom / minZ
+
+    // Place le marqueur de départ légèrement sous le centre vertical (62%) pour voir le trajet devant soi
+    zoomToWorldPoint(start.x, start.y, relZoom, {
+      rotationDeg: targetRot,
+      anchorXRatio: 0.5,
+      anchorYRatio: 0.62,
+    })
+  }, [route, zoomToWorldPoint, hideOverlayControls, roomsVisibleThreshold])
 
   // Pendant un glissement, les étiquettes sont recalculées à intervalle régulier. Chaque mise à jour
   // force le navigateur à redessiner la carte : on espace ces mises à jour en mode économie.
@@ -992,13 +1241,18 @@ export default function MapCanvas({
         x: e.clientX - dragStartRef.current.x,
         y: e.clientY - dragStartRef.current.y,
       }
-      const clamped = clampPan(candidatePan, currentZoomRef.current)
+      const clamped = clampPan(
+        candidatePan,
+        currentZoomRef.current,
+        viewportSizeRef.current,
+        currentRotationRef.current,
+      )
       currentPanRef.current = clamped
       targetPanRef.current = clamped
       setMoving(true)
 
       // Direct DOM transform update without React re-render
-      applyCameraTransform(clamped, currentZoomRef.current)
+      applyCameraTransform(clamped, currentZoomRef.current, currentRotationRef.current)
 
       if (isRoomsVisibleRef.current) {
         const now = performance.now()
@@ -1105,9 +1359,14 @@ export default function MapCanvas({
       // Fallback: hit-test room polygons directly in world coordinates
       const rect = containerRef.current?.getBoundingClientRect()
       if (rect && currentZoomRef.current > 0) {
-        const wx = (e.clientX - rect.left - currentPanRef.current.x) / currentZoomRef.current
-        const wy = (e.clientY - rect.top - currentPanRef.current.y) / currentZoomRef.current
-        const hitRoom = findRoomAtWorldPoint(wx, wy)
+        const worldPt = screenToWorld(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          currentPanRef.current,
+          currentZoomRef.current,
+          currentRotationRef.current,
+        )
+        const hitRoom = findRoomAtWorldPoint(worldPt.x, worldPt.y)
         if (hitRoom) {
           setFocusedRoomId(hitRoom.id)
           onSelectRoom?.(hitRoom.id)
@@ -1121,7 +1380,7 @@ export default function MapCanvas({
     [roomNamesThreshold, onSelectRoom, zoomToWorldPoint]
   )
 
-  // Touch Handlers (single touch pan, pinch-to-zoom anchored at pinch midpoint)
+  // Touch Handlers (1 doigt : déplacement, 2 doigts : zoom + rotation libre autour du point médian)
   const handleTouchStart = (e) => {
     stopCameraAnimation()
     if (e.touches.length === 1) {
@@ -1142,16 +1401,25 @@ export default function MapCanvas({
       const rect = containerRef.current?.getBoundingClientRect()
       const offsetX = rect ? rect.left : 0
       const offsetY = rect ? rect.top : 0
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      )
-      const centerX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - offsetX
-      const centerY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - offsetY
-      initialTouchDistanceRef.current = dist
+      const t0 = e.touches[0]
+      const t1 = e.touches[1]
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
+      const angleDeg = Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX) * RAD_TO_DEG
+      const centerX = (t0.clientX + t1.clientX) / 2 - offsetX
+      const centerY = (t0.clientY + t1.clientY) / 2 - offsetY
+
+      initialTouchDistanceRef.current = Math.max(dist, 1)
       initialTouchZoomRef.current = currentZoomRef.current
-      initialTouchCenterRef.current = { x: centerX, y: centerY }
-      initialTouchPanRef.current = { ...currentPanRef.current }
+      initialTouchAngleRef.current = angleDeg
+      initialTouchRotationRef.current = currentRotationRef.current
+      touchRotationUnlockedRef.current = false
+      initialTouchAnchorWorldRef.current = screenToWorld(
+        centerX,
+        centerY,
+        currentPanRef.current,
+        currentZoomRef.current,
+        currentRotationRef.current,
+      )
     }
   }
 
@@ -1173,12 +1441,17 @@ export default function MapCanvas({
         x: touch.clientX - dragStartRef.current.x,
         y: touch.clientY - dragStartRef.current.y,
       }
-      const clamped = clampPan(candidatePan, currentZoomRef.current)
+      const clamped = clampPan(
+        candidatePan,
+        currentZoomRef.current,
+        viewportSizeRef.current,
+        currentRotationRef.current,
+      )
       currentPanRef.current = clamped
       targetPanRef.current = clamped
       setMoving(true)
 
-      applyCameraTransform(clamped, currentZoomRef.current)
+      applyCameraTransform(clamped, currentZoomRef.current, currentRotationRef.current)
 
       if (isRoomsVisibleRef.current) {
         const now = performance.now()
@@ -1188,40 +1461,69 @@ export default function MapCanvas({
         }
       }
     } else if (e.touches.length === 2 && initialTouchDistanceRef.current) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      )
+      const rect = containerRef.current?.getBoundingClientRect()
+      const offsetX = rect ? rect.left : 0
+      const offsetY = rect ? rect.top : 0
+      const t0 = e.touches[0]
+      const t1 = e.touches[1]
+
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)
       const rawFactor = dist / initialTouchDistanceRef.current
-      const factor = Math.pow(rawFactor, 0.75)
+      const factor = Math.pow(Math.max(rawFactor, 0.01), 0.78)
       const maxZoom = minZoomRef.current * MAX_RELATIVE_ZOOM
       const nextZoom = Math.min(
         Math.max(initialTouchZoomRef.current * factor, minZoomRef.current),
-        maxZoom
+        maxZoom,
       )
       const roundedZoom = parseFloat(nextZoom.toFixed(5))
-      const scaleRatio = roundedZoom / initialTouchZoomRef.current
-      const { x: cx, y: cy } = initialTouchCenterRef.current
-      const candidatePan = {
-        x: cx - (cx - initialTouchPanRef.current.x) * scaleRatio,
-        y: cy - (cy - initialTouchPanRef.current.y) * scaleRatio,
+
+      // Rotation à deux doigts avec petite zone morte (4°) pour ne pas faire pivoter lors d'un pincement pur
+      const currentAngleDeg = Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX) * RAD_TO_DEG
+      const rawDeltaDeg = shortestAngleDelta(initialTouchAngleRef.current, currentAngleDeg)
+      if (!touchRotationUnlockedRef.current && Math.abs(rawDeltaDeg) >= TWO_FINGER_ROTATE_DEADZONE_DEG) {
+        touchRotationUnlockedRef.current = true
       }
-      const clamped = clampPan(candidatePan, roundedZoom)
+
+      let nextRotation = initialTouchRotationRef.current
+      if (touchRotationUnlockedRef.current) {
+        const adjustedDelta =
+          Math.abs(rawDeltaDeg) > TWO_FINGER_ROTATE_DEADZONE_DEG
+            ? rawDeltaDeg - Math.sign(rawDeltaDeg) * TWO_FINGER_ROTATE_DEADZONE_DEG
+            : 0
+        nextRotation = normalizeAngleSigned(initialTouchRotationRef.current + adjustedDelta)
+      }
+
+      const liveCenterX = (t0.clientX + t1.clientX) / 2 - offsetX
+      const liveCenterY = (t0.clientY + t1.clientY) / 2 - offsetY
+      const anchorWorld = initialTouchAnchorWorldRef.current
+      const candidatePan = panForWorldAtScreen(
+        anchorWorld.x,
+        anchorWorld.y,
+        liveCenterX,
+        liveCenterY,
+        roundedZoom,
+        nextRotation,
+      )
+      const clamped = clampPan(candidatePan, roundedZoom, viewportSizeRef.current, nextRotation)
+
       currentZoomRef.current = roundedZoom
       targetZoomRef.current = roundedZoom
+      currentRotationRef.current = nextRotation
+      targetRotationRef.current = nextRotation
       currentPanRef.current = clamped
       targetPanRef.current = clamped
 
       setMoving(true)
-      applyCameraTransform(clamped, roundedZoom)
+      applyCameraTransform(clamped, roundedZoom, nextRotation)
       const stageNow = getStageStep(roundedZoom)
 
-      // Labels refresh when the pinch ends (see handleTouchEnd)
+      // Labels refresh when the gesture ends (see handleTouchEnd)
       if (stageNow !== currentStageRef.current) {
         currentStageRef.current = stageNow
         updateDataAttributes(roundedZoom, stageNow)
         setZoom(roundedZoom)
         setPan(clamped)
+        setRotation(nextRotation)
       }
     }
   }
@@ -1230,9 +1532,11 @@ export default function MapCanvas({
     const wasPinching = initialTouchDistanceRef.current !== null
     if (e.touches.length < 2) {
       initialTouchDistanceRef.current = null
+      touchRotationUnlockedRef.current = false
       if (wasPinching) {
         setPan(currentPanRef.current)
         setZoom(currentZoomRef.current)
+        setRotation(currentRotationRef.current)
       }
       if (e.touches.length === 1) {
         // Transition remaining single touch to drag
@@ -1253,6 +1557,7 @@ export default function MapCanvas({
         setIsDragging(false)
         setPan(currentPanRef.current)
         setZoom(currentZoomRef.current)
+        setRotation(currentRotationRef.current)
       }
     }
   }
@@ -1290,27 +1595,51 @@ export default function MapCanvas({
       if (gestureExpired || cursorMoved) {
         gesture.screenX = cursorX
         gesture.screenY = cursorY
-        gesture.worldX = (cursorX - currentPanRef.current.x) / currentZoomRef.current
-        gesture.worldY = (cursorY - currentPanRef.current.y) / currentZoomRef.current
+        const worldAnchor = screenToWorld(
+          cursorX,
+          cursorY,
+          currentPanRef.current,
+          currentZoomRef.current,
+          currentRotationRef.current,
+        )
+        gesture.worldX = worldAnchor.x
+        gesture.worldY = worldAnchor.y
       }
       gesture.lastTime = now
 
       const nextTargetZoom = parseFloat(
-        Math.min(Math.max(targetZoomRef.current * zoomFactor, minZ), maxZ).toFixed(5)
+        Math.min(Math.max(targetZoomRef.current * zoomFactor, minZ), maxZ).toFixed(5),
       )
 
-      const idealTargetPan = {
-        x: gesture.screenX - gesture.worldX * nextTargetZoom,
-        y: gesture.screenY - gesture.worldY * nextTargetZoom,
-      }
+      const rotDeg = targetRotationRef.current
+      const idealTargetPan = panForWorldAtScreen(
+        gesture.worldX,
+        gesture.worldY,
+        gesture.screenX,
+        gesture.screenY,
+        nextTargetZoom,
+        rotDeg,
+      )
 
-      const clampedPan = clampPan(idealTargetPan, nextTargetZoom, {
-        width: rect.width,
-        height: rect.height,
-      })
+      const clampedPan = clampPan(
+        idealTargetPan,
+        nextTargetZoom,
+        {
+          width: rect.width,
+          height: rect.height,
+        },
+        rotDeg,
+      )
 
-      gesture.worldX = (gesture.screenX - clampedPan.x) / nextTargetZoom
-      gesture.worldY = (gesture.screenY - clampedPan.y) / nextTargetZoom
+      const clampedWorldAnchor = screenToWorld(
+        gesture.screenX,
+        gesture.screenY,
+        clampedPan,
+        nextTargetZoom,
+        rotDeg,
+      )
+      gesture.worldX = clampedWorldAnchor.x
+      gesture.worldY = clampedWorldAnchor.y
 
       targetZoomRef.current = nextTargetZoom
       targetPanRef.current = clampedPan
@@ -1342,14 +1671,12 @@ export default function MapCanvas({
 
     const maxZ = minZoomRef.current * MAX_RELATIVE_ZOOM
     const nextZoom = parseFloat(Math.min(targetZoomRef.current * 1.38, maxZ).toFixed(5))
-    const scaleRatio = nextZoom / targetZoomRef.current
-    const rawPan = {
-      x: centerX - (centerX - targetPanRef.current.x) * scaleRatio,
-      y: centerY - (centerY - targetPanRef.current.y) * scaleRatio,
-    }
+    const rotDeg = targetRotationRef.current
+    const worldCenter = screenToWorld(centerX, centerY, targetPanRef.current, targetZoomRef.current, rotDeg)
+    const rawPan = panForWorldAtScreen(worldCenter.x, worldCenter.y, centerX, centerY, nextZoom, rotDeg)
 
     targetZoomRef.current = nextZoom
-    targetPanRef.current = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height })
+    targetPanRef.current = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height }, rotDeg)
     startCameraAnimation()
   }
 
@@ -1362,16 +1689,31 @@ export default function MapCanvas({
 
     const minZ = minZoomRef.current
     const nextZoom = parseFloat(Math.max(targetZoomRef.current / 1.38, minZ).toFixed(5))
-    const scaleRatio = nextZoom / targetZoomRef.current
-    const rawPan = {
-      x: centerX - (centerX - targetPanRef.current.x) * scaleRatio,
-      y: centerY - (centerY - targetPanRef.current.y) * scaleRatio,
-    }
+    const rotDeg = targetRotationRef.current
+    const worldCenter = screenToWorld(centerX, centerY, targetPanRef.current, targetZoomRef.current, rotDeg)
+    const rawPan = panForWorldAtScreen(worldCenter.x, worldCenter.y, centerX, centerY, nextZoom, rotDeg)
 
     targetZoomRef.current = nextZoom
-    targetPanRef.current = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height })
+    targetPanRef.current = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height }, rotDeg)
     startCameraAnimation()
   }
+
+  const handleResetRotation = useCallback(() => {
+    if (!containerRef.current) return
+    const rect = containerRef.current.getBoundingClientRect()
+    const sidebarOffset = rect.width > 768 ? 260 : 0
+    const { top, bottom } = insetsRef.current
+    const centerX = sidebarOffset + (rect.width - sidebarOffset) / 2
+    const centerY = top + Math.max(rect.height - top - bottom, 0) / 2
+
+    const curZ = targetZoomRef.current
+    const worldCenter = screenToWorld(centerX, centerY, targetPanRef.current, curZ, targetRotationRef.current)
+    const rawPan = panForWorldAtScreen(worldCenter.x, worldCenter.y, centerX, centerY, curZ, 0)
+
+    targetRotationRef.current = 0
+    targetPanRef.current = clampPan(rawPan, curZ, { width: rect.width, height: rect.height }, 0)
+    startCameraAnimation()
+  }, [clampPan, startCameraAnimation])
 
   const handleReset = () => {
     if (!containerRef.current) return
@@ -1382,8 +1724,22 @@ export default function MapCanvas({
     setHoveredPinId(null)
     targetZoomRef.current = fit.minZoom
     targetPanRef.current = fit.pan
+    targetRotationRef.current = 0
     startCameraAnimation()
   }
+
+  // Centre la caméra sur la position en direct de l'utilisateur
+  const focusLocation = useCallback(
+    (point, { minRelZoom = 4.2, rotationDeg } = {}) => {
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return
+      const curRelZoom = minZoomRef.current > 0 ? currentZoomRef.current / minZoomRef.current : 1
+      const targetRel = Math.max(curRelZoom, roomsVisibleThreshold * 1.15, minRelZoom)
+      zoomToWorldPoint(point.x, point.y, targetRel, {
+        rotationDeg: typeof rotationDeg === 'number' ? rotationDeg : undefined,
+      })
+    },
+    [roomsVisibleThreshold, zoomToWorldPoint],
+  )
 
   // Étape réelle du zoom (1 à 4), utilisée par la caméra
   const stageStep = isRoomNamesGlobalZoom ? 4 : isRoomsVisible ? 3 : isZoomedMapVisible ? 2 : 1
@@ -1428,17 +1784,30 @@ export default function MapCanvas({
   }
 
   const latestControlsRef = useRef({})
-  latestControlsRef.current = { recenter: handleReset, advanceStage }
+  latestControlsRef.current = {
+    recenter: handleReset,
+    advanceStage,
+    focusLocation,
+    resetRotation: handleResetRotation,
+  }
   useImperativeHandle(
     controlRef,
     () => ({
       recenter: () => latestControlsRef.current.recenter(),
       advanceStage: () => latestControlsRef.current.advanceStage(),
+      focusLocation: (pt, opts) => latestControlsRef.current.focusLocation(pt, opts),
+      resetRotation: () => latestControlsRef.current.resetRotation(),
     }),
     [],
   )
 
   const amenityFilterClass = activeAmenityId ? `amenity-filter-${activeAmenityId}` : ''
+  const svgTransform =
+    Math.abs(rotation) > 0.001
+      ? `translate3d(${pan.x}px, ${pan.y}px, 0) rotate(${rotation}deg) scale(${zoom})`
+      : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`
+  const showCompassReset = Math.abs(rotation) > 1.5
+  const compassNeedleDeg = rotation + MAP_ROTATION_FROM_NORTH_DEG
 
   return (
     <div
@@ -1464,7 +1833,7 @@ export default function MapCanvas({
         height={MAP_HEIGHT}
         viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
         fill="none"
-        style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }}
+        style={{ transform: svgTransform }}
         onMouseMove={handleSvgMouseMove}
         onClick={handleSvgClick}
       >
@@ -1516,7 +1885,18 @@ export default function MapCanvas({
           )}
 
           {/* Itinéraire entre le départ et la destination */}
-          <RouteLayer route={route} />
+          <RouteLayer route={route} rotation={rotation} />
+
+          {/* Position GPS de l'utilisateur connecté et orientation du gyroscope */}
+          {userLocation && (
+            <UserLocationLayer
+              position={userLocation}
+              heading={userHeading}
+              accuracy={userAccuracy}
+              zoom={zoom}
+              isCorrecting={isUserCorrecting}
+            />
+          )}
 
           {/* DOLL 4: Room Vector Names Layer */}
           {showRoomNames && (
@@ -1527,10 +1907,37 @@ export default function MapCanvas({
               focusedRoomId={focusedRoomId}
               selectedRoomId={selectedRoomId}
               roomOverrides={roomOverrides}
+              rotation={rotation}
             />
           )}
         </g>
       </svg>
+
+      {/* Bouton boussole : affiché dès que la carte est tournée (mobile et ordinateur) */}
+      {showCompassReset && (
+        <button
+          type="button"
+          className={`momo-compass-btn ${hideOverlayControls ? 'is-mobile' : ''}`}
+          style={hideOverlayControls ? { top: `${(viewportInsets?.top || 16) + 12}px` } : undefined}
+          onClick={handleResetRotation}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          title="Réinitialiser l'orientation de la carte"
+          aria-label="Réinitialiser l'orientation de la carte"
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            style={{ transform: `rotate(${compassNeedleDeg}deg)` }}
+            aria-hidden="true"
+          >
+            <polygon points="12,2 15.5,12 12,10.2 8.5,12" fill="#dc2626" />
+            <polygon points="12,22 15.5,12 12,13.8 8.5,12" fill="#94a3b8" />
+            <circle cx="12" cy="12" r="1.6" fill="#0f172a" />
+          </svg>
+        </button>
+      )}
 
       {/* Russian-Doll Zoom Stage Indicator Pill (Bottom Center) */}
       {!hideOverlayControls && (
@@ -1601,11 +2008,32 @@ export default function MapCanvas({
       {/* Floating Google Maps Zoom & Reset Controls - Centered Vertically */}
       {!hideOverlayControls && (
       <div className="google-maps-controls-right">
+        {/* Locate me button (shown when logged in) */}
+        {onLocate && (
+          <button
+            type="button"
+            className="google-maps-ctrl-btn-single google-maps-ctrl-btn-locate"
+            onClick={onLocate}
+            onMouseDown={(e) => e.stopPropagation()}
+            title="Actualiser ma position"
+            aria-label="Ma position"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v3" />
+              <path d="M12 19v3" />
+              <path d="M2 12h3" />
+              <path d="M19 12h3" />
+            </svg>
+          </button>
+        )}
+
         {/* Recenter button */}
         <button
           type="button"
           className="google-maps-ctrl-btn-single"
           onClick={handleReset}
+          onMouseDown={(e) => e.stopPropagation()}
           title="Dézoomer au maximum (Vue initiale)"
           aria-label="Recentrer la grille"
         >
