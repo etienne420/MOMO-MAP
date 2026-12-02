@@ -13,6 +13,12 @@ export const MAP_WORLD_HEIGHT = 4446
 // Ainsi, le Nord vrai (0°) pointe vers -21.4° (haut-gauche) sur la carte non tournée.
 export const MAP_ROTATION_FROM_NORTH_DEG = -21.4
 
+// Déclinaison magnétique à Laval (degrés, négatif = Ouest) : la boussole des téléphones
+// indique le Nord MAGNÉTIQUE, environ 13-14° à l'ouest du Nord vrai dans la région de Montréal.
+// Valeur approximative : la vérifier (et la mettre à jour tous les quelques ans) avec le calculateur
+// de Ressources naturelles Canada : https://geomag.nrcan.gc.ca/mag_fld/magdec-en.php
+export const MAGNETIC_DECLINATION_DEG = -13.6
+
 // Rotation caméra à appliquer pour orienter la carte avec le Nord vrai exactement vers le haut.
 export const CAMERA_TRUE_NORTH_ROTATION_DEG = -MAP_ROTATION_FROM_NORTH_DEG
 
@@ -55,6 +61,11 @@ export function shortestAngleDelta(fromDeg, toDeg) {
 
 export function lerpAngle(fromDeg, toDeg, t) {
   return fromDeg + shortestAngleDelta(fromDeg, toDeg) * t
+}
+
+// Convertit un cap boussole magnétique (capteur du téléphone) en cap par rapport au Nord vrai.
+export function magneticToTrueHeading(magneticDeg) {
+  return normalizeAngle360(magneticDeg + MAGNETIC_DECLINATION_DEG)
 }
 
 // Convertit un cap boussole (0° = Nord vrai, 90° = Est, sens horaire)

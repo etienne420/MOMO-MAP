@@ -737,6 +737,21 @@
   fill: #2563eb;
 }
 
+/* Position périmée (aucune mesure GPS depuis 25 s) : point gris, comme Google Maps */
+.momo-user-location.is-stale .momo-user-dot-inner {
+  fill: #94a3b8;
+}
+
+.momo-user-location.is-stale .momo-user-accuracy {
+  fill: rgba(100, 116, 139, 0.1);
+  stroke: rgba(100, 116, 139, 0.28);
+}
+
+.momo-user-location.is-stale .momo-user-pulse,
+.momo-user-location.is-stale .momo-user-cone-group {
+  display: none;
+}
+
 .map-canvas-container.is-low-power .momo-user-pulse {
   animation: none;
   opacity: 0.28;

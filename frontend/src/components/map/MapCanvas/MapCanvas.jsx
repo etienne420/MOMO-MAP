@@ -13,6 +13,7 @@ import { getMapThemeVars } from '../../../utils/theme'
 import { getMotionBlurSetting, getPerformanceModeSetting } from '../../../utils/displaySettings'
 import {
   MAP_ROTATION_FROM_NORTH_DEG,
+  SVG_UNITS_PER_METER,
   compassHeadingToSvgUpDeg,
   normalizeAngleSigned,
   shortestAngleDelta,
@@ -353,28 +354,72 @@ const RouteLayer = React.memo(function RouteLayer({ route, pinRef }) {
   )
 })
 
-// Position en direct de l'utilisateur + cône directionnel du gyroscope (calibré sur le Nord vrai)
-const UserLocationLayer = React.memo(function UserLocationLayer({
-  position,
-  heading,
-  accuracy = 32,
-  zoom = 1,
-  isCorrecting = false,
-}) {
-  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null
+// Largeur du cône de direction selon la précision de la boussole (comme Google Maps)
+function userConePath(headingAccuracyDeg = 25) {
+  const half = Math.max(15, Math.min(45, headingAccuracyDeg)) * DEG_TO_RAD
+  const r = 70
+  const x = (r * Math.sin(half)).toFixed(2)
+  const y = (-r * Math.cos(half)).toFixed(2)
+  return { fill: `M 0 0 L -${x} ${y} A ${r} ${r} 0 0 1 ${x} ${y} Z`, edge: `M -${x} ${y} A ${r} ${r} 0 0 1 ${x} ${y}` }
+}
+
+// Position en direct de l'utilisateur + cône de direction (calibré sur le Nord vrai).
+// La position et le cap animés arrivent par `store` (hooks/useUserLocationAndGyro.js) et sont
+// appliqués directement au DOM : le point glisse à 60 i/s sans re-rendre la carte.
+const UserLocationLayer = React.memo(function UserLocationLayer({ store, zoom = 1 }) {
+  const rootRef = useRef(null)
+  const accuracyRef = useRef(null)
+  const coneGroupRef = useRef(null)
+  const coneFillRef = useRef(null)
+  const coneEdgeRef = useRef(null)
+  const lastConeAccRef = useRef(null)
+
+  useEffect(() => {
+    if (!store) return undefined
+    const apply = (loc) => {
+      const root = rootRef.current
+      if (!root) return
+      if (!loc) {
+        root.style.display = 'none'
+        return
+      }
+      root.style.display = ''
+      root.setAttribute('transform', `translate(${loc.x.toFixed(2)}, ${loc.y.toFixed(2)})`)
+      root.classList.toggle('is-stale', Boolean(loc.stale))
+      // Halo : rayon réel d'incertitude (3 à 150 m), comme Google Maps
+      const acc = Math.max(3 * SVG_UNITS_PER_METER, Math.min(150 * SVG_UNITS_PER_METER, loc.accuracy || 0))
+      accuracyRef.current?.setAttribute('r', acc.toFixed(1))
+
+      const cone = coneGroupRef.current
+      if (cone) {
+        if (Number.isFinite(loc.heading)) {
+          cone.style.display = ''
+          cone.setAttribute('transform', `rotate(${compassHeadingToSvgUpDeg(loc.heading).toFixed(2)})`)
+          if (lastConeAccRef.current !== loc.headingAccuracy) {
+            lastConeAccRef.current = loc.headingAccuracy
+            const path = userConePath(loc.headingAccuracy)
+            coneFillRef.current?.setAttribute('d', path.fill)
+            coneEdgeRef.current?.setAttribute('d', path.edge)
+          }
+        } else {
+          cone.style.display = 'none'
+        }
+      }
+    }
+    apply(store.get())
+    return store.subscribe(apply)
+  }, [store])
+
   // Garde le point bleu et le cône bien lisibles à tous les niveaux de zoom (étapes 1 à 4)
   const invScale = Math.max(0.28, Math.min(2.6, 1 / Math.max(zoom, 0.25)))
-  const clampedAccuracy = Math.max(12, Math.min(180, accuracy))
-  const coneRotation =
-    typeof heading === 'number' && Number.isFinite(heading)
-      ? compassHeadingToSvgUpDeg(heading)
-      : null
+  const initialCone = userConePath(25)
 
   return (
     <g
+      ref={rootRef}
       id="momo-user-location-layer"
-      className={`momo-user-location ${isCorrecting ? 'is-correcting' : ''}`}
-      transform={`translate(${position.x}, ${position.y})`}
+      className="momo-user-location"
+      style={{ display: 'none' }}
       pointerEvents="none"
     >
       <defs>
@@ -386,26 +431,21 @@ const UserLocationLayer = React.memo(function UserLocationLayer({
       </defs>
 
       {/* Halo de précision GPS en unités monde */}
-      <circle cx="0" cy="0" r={clampedAccuracy} className="momo-user-accuracy" />
+      <circle ref={accuracyRef} cx="0" cy="0" r="40" className="momo-user-accuracy" />
 
       {/* Marqueur mis à l'échelle pour rester net quel que soit le zoom */}
       <g transform={`scale(${invScale})`}>
-        {coneRotation !== null && (
-          <g transform={`rotate(${coneRotation})`} className="momo-user-cone-group">
-            <path
-              d="M 0 0 L -28 -64 A 70 70 0 0 1 28 -64 Z"
-              fill="url(#momo-user-cone-grad)"
-              className="momo-user-cone"
-            />
-            <path
-              d="M -28 -64 A 70 70 0 0 1 28 -64"
-              fill="none"
-              stroke="#2563eb"
-              strokeOpacity="0.35"
-              strokeWidth="1.4"
-            />
-          </g>
-        )}
+        <g ref={coneGroupRef} className="momo-user-cone-group" style={{ display: 'none' }}>
+          <path ref={coneFillRef} d={initialCone.fill} fill="url(#momo-user-cone-grad)" className="momo-user-cone" />
+          <path
+            ref={coneEdgeRef}
+            d={initialCone.edge}
+            fill="none"
+            stroke="#2563eb"
+            strokeOpacity="0.35"
+            strokeWidth="1.4"
+          />
+        </g>
 
         <circle cx="0" cy="1.2" r="9.5" fill="rgba(15, 23, 42, 0.22)" />
         <circle cx="0" cy="0" r="14" className="momo-user-pulse" />
@@ -488,11 +528,12 @@ export default function MapCanvas({
   viewportInsets = null,
   // Commandes de la caméra : { recenter(), advanceStage(), focusLocation(), resetRotation() }
   controlRef = null,
-  // Position en direct de l'utilisateur connecté et orientation du gyroscope
-  userLocation = null,
-  userHeading = null,
-  userAccuracy = 32,
-  isUserCorrecting = false,
+  // Position en direct de l'utilisateur connecté (store animé de useUserLocationAndGyro)
+  userLocationStore = null,
+  showUserLocation = false,
+  // Suivi de la position comme Google Maps : 'off' | 'follow' (centré) | 'compass' (carte orientée)
+  followMode = 'off',
+  onFollowModeChange = null,
   onLocate = null,
 }) {
   const containerRef = useRef(null)
@@ -567,6 +608,18 @@ export default function MapCanvas({
   useEffect(() => {
     onExploreStartRef.current = onExploreStart
   }, [onExploreStart])
+
+  // Mode suivi (Google Maps) : quitté dès que l'utilisateur déplace ou tourne la carte lui-même
+  const followModeRef = useRef(followMode)
+  followModeRef.current = followMode
+  const onFollowModeChangeRef = useRef(onFollowModeChange)
+  onFollowModeChangeRef.current = onFollowModeChange
+  const exitFollowModeRef = useRef(() => {})
+  exitFollowModeRef.current = () => {
+    if (followModeRef.current === 'off') return
+    followModeRef.current = 'off'
+    onFollowModeChangeRef.current?.('off')
+  }
   const currentPanRef = useRef({ x: 0, y: 0 })
   const currentZoomRef = useRef(0.35)
   const currentRotationRef = useRef(0)
@@ -1218,6 +1271,8 @@ export default function MapCanvas({
   const zoomToWorldPoint = useCallback(
     (worldX, worldY, targetRelZoom, options = {}) => {
       const avoidSidebar = Boolean(options.avoidSidebar)
+      // Aller voir un local ou un trajet arrête de suivre l'utilisateur (sauf « Ma position »)
+      if (!options.keepFollow) exitFollowModeRef.current()
       const el = containerRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
@@ -1427,6 +1482,7 @@ export default function MapCanvas({
         isDraggingRef.current = true
         setIsDragging(true)
         onExploreStartRef.current?.()
+        exitFollowModeRef.current()
       }
       const candidatePan = {
         x: e.clientX - dragStartRef.current.x,
@@ -1589,6 +1645,7 @@ export default function MapCanvas({
       isDraggingRef.current = false
       setIsDragging(false)
       onExploreStartRef.current?.()
+      exitFollowModeRef.current()
       const rect = containerRef.current?.getBoundingClientRect()
       const offsetX = rect ? rect.left : 0
       const offsetY = rect ? rect.top : 0
@@ -1627,6 +1684,7 @@ export default function MapCanvas({
         isDraggingRef.current = true
         setIsDragging(true)
         onExploreStartRef.current?.()
+        exitFollowModeRef.current()
       }
       const candidatePan = {
         x: touch.clientX - dragStartRef.current.x,
@@ -1761,6 +1819,7 @@ export default function MapCanvas({
     const handleWheel = (e) => {
       e.preventDefault()
       onExploreStartRef.current?.()
+      exitFollowModeRef.current()
       const rect = el.getBoundingClientRect()
       const cursorX = e.clientX - rect.left
       const cursorY = e.clientY - rect.top
@@ -1888,6 +1947,10 @@ export default function MapCanvas({
   }
 
   const handleResetRotation = useCallback(() => {
+    if (followModeRef.current === 'compass') {
+      onFollowModeChangeRef.current?.('follow')
+      return
+    }
     if (!containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
     const sidebarOffset = rect.width > 768 ? 260 : 0
@@ -1925,10 +1988,68 @@ export default function MapCanvas({
       const targetRel = Math.max(curRelZoom, roomsVisibleThreshold * 1.15, minRelZoom)
       zoomToWorldPoint(point.x, point.y, targetRel, {
         rotationDeg: typeof rotationDeg === 'number' ? rotationDeg : undefined,
+        keepFollow: true,
       })
     },
     [roomsVisibleThreshold, zoomToWorldPoint],
   )
+
+  // --- Suivi de la position (comme Google Maps) ------------------------------------------
+  // 'follow' : la carte reste centrée sur le point bleu ; 'compass' : en plus, la carte tourne
+  // pour que la direction regardée pointe vers le haut. La caméra suit la position animée du
+  // store à chaque image, via l'amortissement normal de la caméra (aucun re-rendu React).
+  const lastFollowRef = useRef(null)
+  const followUser = useCallback(
+    (loc, { force = false } = {}) => {
+      const mode = followModeRef.current
+      if (!loc || mode === 'off') return
+      // Pendant un vol (« Ma position », sélection) ou un geste, on ne touche pas à la caméra
+      if (flightRef.current || isPointerDownRef.current || initialTouchDistanceRef.current !== null) return
+
+      const wantsCompass = mode === 'compass' && Number.isFinite(loc.heading)
+      const rot = wantsCompass
+        ? normalizeAngleSigned(-compassHeadingToSvgUpDeg(loc.heading))
+        : targetRotationRef.current
+
+      // Petits mouvements ignorés : évite de garder la carte « en mouvement » (floue) à l'arrêt
+      const last = lastFollowRef.current
+      if (
+        !force &&
+        last &&
+        Math.hypot(loc.x - last.x, loc.y - last.y) < 0.3 &&
+        Math.abs(shortestAngleDelta(last.rot, rot)) < 1
+      ) {
+        return
+      }
+      lastFollowRef.current = { x: loc.x, y: loc.y, rot }
+
+      const vp = viewportSizeRef.current
+      const { top, bottom } = insetsRef.current
+      const sx = vp.width / 2
+      const sy = top + Math.max(vp.height - top - bottom, 0) / 2
+      const z = targetZoomRef.current
+      targetRotationRef.current = rot
+      targetPanRef.current = clampPan(panForWorldAtScreen(loc.x, loc.y, sx, sy, z, rot), z, vp, rot)
+      startCameraAnimation()
+    },
+    [clampPan, startCameraAnimation],
+  )
+
+  useEffect(() => {
+    if (!userLocationStore) return undefined
+    return userLocationStore.subscribe((loc) => followUser(loc))
+  }, [userLocationStore, followUser])
+
+  // Changement de mode : boussole -> suivi remet le Nord en haut ; sinon on recadre tout de suite
+  const prevFollowModeRef = useRef(followMode)
+  useEffect(() => {
+    const prev = prevFollowModeRef.current
+    prevFollowModeRef.current = followMode
+    if (followMode === 'off' || !userLocationStore) return
+    if (prev === 'compass' && followMode === 'follow') targetRotationRef.current = 0
+    lastFollowRef.current = null
+    followUser(userLocationStore.get(), { force: true })
+  }, [followMode, userLocationStore, followUser])
 
   // Étape réelle du zoom (1 à 4), utilisée par la caméra
   const stageStep = isRoomNamesGlobalZoom ? 4 : isRoomsVisible ? 3 : isZoomedMapVisible ? 2 : 1
@@ -2091,14 +2212,8 @@ export default function MapCanvas({
           <RouteLayer route={route} pinRef={routePinRef} />
 
           {/* Position GPS de l'utilisateur connecté et orientation du gyroscope (mobile uniquement) */}
-          {userLocation && (
-            <UserLocationLayer
-              position={userLocation}
-              heading={userHeading}
-              accuracy={userAccuracy}
-              zoom={zoom}
-              isCorrecting={isUserCorrecting}
-            />
+          {showUserLocation && userLocationStore && (
+            <UserLocationLayer store={userLocationStore} zoom={zoom} />
           )}
 
           {/* DOLL 4: Room Vector Names Layer */}

@@ -84,3 +84,25 @@
   background: var(--color-primary, #1e6b37);
   color: var(--color-on-primary, #ffffff);
 }
+
+/* Bouton « Ma position » : bleu quand la carte suit l'utilisateur (comme Google Maps) */
+.mobile-toolbar__locate.is-follow,
+.mobile-toolbar__locate.is-compass {
+  color: #2563eb;
+}
+
+.mobile-toolbar__locate.is-locating svg {
+  animation: mobile-locate-blink 1s ease-in-out infinite;
+}
+
+@keyframes mobile-locate-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-toolbar__locate.is-locating svg {
+    animation: none;
+  }
+}
