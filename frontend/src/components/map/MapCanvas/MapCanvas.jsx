@@ -10,6 +10,7 @@ import React, {
 import mapFinalSvgRaw from '../../../assets/map/MAP-FINAL.svg?raw'
 import momoRoomsData from '../../../assets/map/momo-main-rooms.json'
 import { getMapThemeVars } from '../../../utils/theme'
+import { getMotionBlurSetting } from '../../../utils/motionBlurSetting'
 import './MapCanvas.css'
 
 const MAP_WIDTH = momoRoomsData.viewBox.width // 5483
@@ -161,6 +162,14 @@ function detectLowPowerHardware() {
   const cores = navigator.hardwareConcurrency || 8
   const memory = navigator.deviceMemory || 8
   return cores <= 2 || memory <= 2
+}
+
+function prefersReducedMotion() {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
 }
 
 function rememberLowPower() {
@@ -404,6 +413,8 @@ export default function MapCanvas({
   const targetZoomRef = useRef(0.35)
   const rafIdRef = useRef(null)
   const lastFrameTimeRef = useRef(0)
+  // Vol de caméra en cours (sélection d'un local, d'un pin ou cadrage d'un trajet), sinon null
+  const flightRef = useRef(null)
   const minZoomRef = useRef(0.35)
   const viewportSizeRef = useRef({ width: 1280, height: 800 })
   const currentStageRef = useRef(1)
@@ -429,6 +440,18 @@ export default function MapCanvas({
     if (cameraSvgRef.current) {
       cameraSvgRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${z})`
     }
+  }, [])
+
+  // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
+  // s'applique avant le scale de la caméra, donc on le divise par le zoom pour garder la même taille.
+  const applyMotionBlur = useCallback((px, z = 1) => {
+    const svg = cameraSvgRef.current
+    if (!svg) return
+    if (px < 0.15 || !z) {
+      if (svg.style.filter) svg.style.filter = ''
+      return
+    }
+    svg.style.filter = `blur(${(px / z).toFixed(3)}px)`
   }, [])
 
   // While the camera moves, promote the SVG to its own GPU layer (will-change) so it is scaled
@@ -582,11 +605,17 @@ export default function MapCanvas({
       rafIdRef.current = null
     }
     lastFrameTimeRef.current = 0
-  }, [])
+    flightRef.current = null
+    applyMotionBlur(0)
+  }, [applyMotionBlur])
 
   // Smooth 60fps requestAnimationFrame camera interpolation loop for silky trackpad & button zooming
   // Direct DOM updates bypass React re-renders during interpolation
-  const startCameraAnimation = useCallback(() => {
+  // Par défaut (molette, boutons, pincement) : amortissement exponentiel qui suit la cible.
+  // Avec { flight }, la caméra fait un vol à durée fixe, adouci au départ et à l'arrivée.
+  const startCameraAnimation = useCallback((options = {}) => {
+    flightRef.current = options.flight || null
+    if (!flightRef.current) applyMotionBlur(0)
     setMoving(true)
     if (rafIdRef.current !== null) return
 
@@ -604,6 +633,67 @@ export default function MapCanvas({
           isLowPowerRef.current = true
           rememberLowPower()
           setIsLowPower(true)
+        }
+      }
+
+      // --- Vol de caméra : interpolation temporelle adoucie (easeInOutCubic) ---
+      const flight = flightRef.current
+      if (flight) {
+        if (!flight.startTime) flight.startTime = now
+        const t = Math.min((now - flight.startTime) / flight.duration, 1)
+        const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+
+        // Zoom interpolé en échelle logarithmique : la vitesse de zoom paraît constante
+        const z = flight.z0 * Math.pow(flight.z1 / flight.z0, e)
+        // Le point visé se déplace surtout tant que la carte est encore dézoomée,
+        // puis se pose doucement au centre pendant la fin du zoom.
+        let u = e
+        if (Math.abs(Math.log(flight.z1 / flight.z0)) > 0.05) {
+          u = (1 / flight.z0 - 1 / z) / (1 / flight.z0 - 1 / flight.z1)
+        }
+        const wx = flight.w0.x + (flight.w1.x - flight.w0.x) * u
+        const wy = flight.w0.y + (flight.w1.y - flight.w0.y) * u
+        const p = clampPan(
+          { x: flight.screen.x - wx * z, y: flight.screen.y - wy * z },
+          z,
+          viewportSizeRef.current
+        )
+
+        // Flou de mouvement proportionnel à la vitesse à l'écran (déplacement + zoom).
+        // Désactivé en mode économie et si le système demande de réduire les animations.
+        if (flight.blur && flight.prevZ && dt > 0) {
+          const vp = viewportSizeRef.current
+          // Vitesse du point visé qui glisse à l'écran (sans compter l'effet du zoom)
+          const panSpeed = (Math.hypot(wx - flight.prevW.x, wy - flight.prevW.y) * z) / dt
+          const zoomSpeed = (Math.abs(Math.log(z / flight.prevZ)) / dt) * Math.hypot(vp.width, vp.height) * 0.5
+          // Lissage pour éviter que le flou ne scintille d'une image à l'autre
+          // Intensité réglable dans les paramètres : 100 % = flou max de 10 px
+          const target = Math.min((panSpeed + zoomSpeed) * 0.004 * flight.blur, 10 * flight.blur)
+          flight.blurPx = flight.blurPx + (target - flight.blurPx) * 0.5
+          applyMotionBlur(t >= 1 ? 0 : flight.blurPx, z)
+        }
+        flight.prevZ = z
+        flight.prevW = { x: wx, y: wy }
+
+        if (t >= 1) {
+          // Arrivée : on laisse la fin de boucle ci-dessous poser exactement la cible
+          applyMotionBlur(0)
+          flightRef.current = null
+          currentZoomRef.current = targetZoomRef.current
+          currentPanRef.current = targetPanRef.current
+        } else {
+          currentZoomRef.current = z
+          currentPanRef.current = p
+          applyCameraTransform(p, z)
+          const stageNow = getStageStep(z)
+          if (stageNow !== currentStageRef.current) {
+            currentStageRef.current = stageNow
+            updateDataAttributes(z, stageNow)
+            setZoom(z)
+            setPan(p)
+          }
+          rafIdRef.current = requestAnimationFrame(step)
+          return
         }
       }
 
@@ -669,7 +759,7 @@ export default function MapCanvas({
     }
 
     rafIdRef.current = requestAnimationFrame(step)
-  }, [clampPan, applyCameraTransform, updateDataAttributes, getStageStep, setMoving])
+  }, [clampPan, applyCameraTransform, applyMotionBlur, updateDataAttributes, getStageStep, setMoving])
 
   useEffect(() => {
     return () => stopCameraAnimation()
@@ -910,9 +1000,43 @@ export default function MapCanvas({
       const nextZoom = parseFloat(clampedZoom.toFixed(5))
       const nextPan = clampPan(rawPan, nextZoom, { width: rect.width, height: rect.height })
 
+      // Point du monde actuellement au point visé de l'écran, et celui qui y sera à l'arrivée
+      const z0 = currentZoomRef.current
+      const p0 = currentPanRef.current
+      const screen = { x: targetScreenX, y: targetScreenY }
+      const w0 = { x: (screen.x - p0.x) / z0, y: (screen.y - p0.y) / z0 }
+      const w1 = { x: (screen.x - nextPan.x) / nextZoom, y: (screen.y - nextPan.y) / nextZoom }
+
+      // Durée selon la distance à parcourir (à l'écran) et l'ampleur du zoom
+      const distPx = Math.hypot(w1.x - w0.x, w1.y - w0.y) * Math.min(z0, nextZoom)
+      const zoomSpan = Math.abs(Math.log(nextZoom / z0))
+      const duration = Math.min(Math.max(520 + distPx * 0.3 + zoomSpan * 220, 700), 1300)
+
       targetZoomRef.current = nextZoom
       targetPanRef.current = nextPan
-      startCameraAnimation()
+      startCameraAnimation(
+        z0 > 0
+          ? {
+              flight: {
+                z0,
+                z1: nextZoom,
+                w0,
+                w1,
+                screen,
+                duration,
+                startTime: 0,
+                // 0 à 1 selon le réglage « Flou de mouvement » ; 0 = pas de flou
+                blur:
+                  !isLowPowerRef.current && !prefersReducedMotion()
+                    ? getMotionBlurSetting() / 100
+                    : 0,
+                blurPx: 0,
+                prevZ: 0,
+                prevW: null,
+              },
+            }
+          : {}
+      )
     },
     [clampPan, startCameraAnimation]
   )
