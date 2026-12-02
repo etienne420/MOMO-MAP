@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { findRoute } from '../../../utils/routing'
+import { findRoute, findRouteFromPoint } from '../../../utils/routing'
 import './RoutePanel.css'
 
 function CursorPickIcon() {
@@ -17,6 +17,7 @@ export default function RoutePanel({
   pickingField = null,
   onTogglePick = null,
   pickedRoom = null,
+  userLocation = null,
 }) {
   const [depart, setDepart] = useState('')
   const [destination, setDestination] = useState('')
@@ -27,6 +28,20 @@ export default function RoutePanel({
   // Calcule et affiche le trajet si les deux champs sont remplis
   const computeRoute = (from, to) => {
     const result = findRoute(from, to)
+    if (result.error) {
+      setStatus({ type: 'error', text: result.error })
+      setHasRoute(false)
+      onRouteChange?.(null)
+      return
+    }
+    setStatus({ type: 'ok', text: `Trajet : ${result.fromId} → ${result.toId}` })
+    setHasRoute(true)
+    onRouteChange?.(result)
+  }
+
+  // Calcule un trajet depuis la position en direct de l'utilisateur vers un local
+  const computeRouteFromLocation = (to) => {
+    const result = findRouteFromPoint(userLocation, to)
     if (result.error) {
       setStatus({ type: 'error', text: result.error })
       setHasRoute(false)
@@ -53,11 +68,13 @@ export default function RoutePanel({
     }
   }
 
-  const handleKeyDown = (e, val) => {
+  const handleKeyDown = (e, val, field) => {
     if (e.key !== 'Enter') return
     onSearchStart?.()
     if (depart.trim() && destination.trim()) {
       computeRoute(depart, destination)
+    } else if (field === 'destination' && !depart.trim() && destination.trim() && userLocation) {
+      computeRouteFromLocation(destination)
     } else if (val.trim() && onSelectRoom) {
       // Un seul champ rempli : on centre simplement la carte sur ce local
       onSelectRoom(val.trim())
@@ -97,7 +114,7 @@ export default function RoutePanel({
             value={depart}
             onFocus={() => onSearchStart?.()}
             onChange={handleChange(setDepart)}
-            onKeyDown={(e) => handleKeyDown(e, depart)}
+            onKeyDown={(e) => handleKeyDown(e, depart, 'depart')}
             aria-label="Point de départ"
           />
           {onTogglePick && (
@@ -121,7 +138,7 @@ export default function RoutePanel({
             value={destination}
             onFocus={() => onSearchStart?.()}
             onChange={handleChange(setDestination)}
-            onKeyDown={(e) => handleKeyDown(e, destination)}
+            onKeyDown={(e) => handleKeyDown(e, destination, 'destination')}
             aria-label="Destination"
           />
           {onTogglePick && (
