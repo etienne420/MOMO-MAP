@@ -255,6 +255,8 @@ const RouteLayer = React.memo(function RouteLayer({ route }) {
   return (
     <g id="momo-route-layer" key={routeKey} pointerEvents="none">
       <polyline points={pts} pathLength="1" className="momo-route-line" />
+      {/* Points qui défilent vers la destination, une fois le tracé dessiné */}
+      <polyline points={pts} className="momo-route-flow" />
       <circle cx={start.x} cy={start.y} r="6" className="momo-route-marker momo-route-marker--start" />
       {/* Épingle d'arrivée : la pointe touche la porte du local de destination */}
       <g transform={`translate(${end.x}, ${end.y})`}>
