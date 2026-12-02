@@ -2,8 +2,11 @@ import React, { useMemo, useRef, useState } from 'react'
 import momoRoomsData from '../../../assets/map/momo-main-rooms.json'
 import './DevControlModal.css'
 
-const ROW_HEIGHT = 30
-const VIEWPORT_HEIGHT = 250
+const DESKTOP_ROW_HEIGHT = 30
+const MOBILE_ROW_HEIGHT = 38
+const DESKTOP_VIEWPORT_HEIGHT = 250
+const MOBILE_VIEWPORT_HEIGHT = 175
+const MOBILE_EDIT_VIEWPORT_HEIGHT = 114
 const OVERSCAN = 4
 
 const FILTERS = [
@@ -68,68 +71,125 @@ const ALL_VECTOR_OBJECTS = [
   })),
 ]
 
-function DevEditCard({ item, override, onUpdate, onReset, onClose }) {
+const VECTOR_BY_KEY = new Map(ALL_VECTOR_OBJECTS.map((item) => [item.key, item]))
+
+function DevEditCard({
+  items,
+  roomOverrides,
+  pinOverrides,
+  onUpdate,
+  onReset,
+  onClose,
+  saveState,
+  onFlushSave,
+}) {
+  const isMulti = items.length > 1
+  const singleItem = items.length === 1 ? items[0] : null
+  const singleOverride = singleItem
+    ? singleItem.kind === 'pin'
+      ? pinOverrides?.[singleItem.id]
+      : roomOverrides?.[singleItem.id]
+    : null
+
+  const firstItem = items[0]
+  const firstOverride = firstItem
+    ? firstItem.kind === 'pin'
+      ? pinOverrides?.[firstItem.id]
+      : roomOverrides?.[firstItem.id]
+    : null
+
   const [nameInput, setNameInput] = useState(
-    () => override?.label ?? item.defaultLabel,
+    () => (singleItem ? singleOverride?.label ?? singleItem.defaultLabel : ''),
   )
-  const [colorInput, setColorInput] = useState(
-    () => normalizeHex(override?.color ?? item.defaultColor),
+  const [colorInput, setColorInput] = useState(() =>
+    normalizeHex(firstOverride?.color ?? firstItem?.defaultColor),
   )
 
   const handleNameChange = (e) => {
+    if (isMulti || !singleItem) return
     const val = e.target.value
     setNameInput(val)
-    onUpdate(item, { label: val, color: colorInput })
+    onUpdate(singleItem, { label: val, color: colorInput })
   }
 
   const handleColorPicker = (e) => {
     const hex = e.target.value
     setColorInput(hex)
-    onUpdate(item, { label: nameInput, color: hex })
+    if (isMulti) {
+      onUpdate(items, { color: hex })
+    } else if (singleItem) {
+      onUpdate(singleItem, { label: nameInput, color: hex })
+    }
   }
 
   const handleColorText = (e) => {
     const val = e.target.value
     setColorInput(val)
     if (/^#[0-9a-fA-F]{6}$/.test(val.trim())) {
-      onUpdate(item, { label: nameInput, color: val.trim() })
+      const hex = val.trim()
+      if (isMulti) {
+        onUpdate(items, { color: hex })
+      } else if (singleItem) {
+        onUpdate(singleItem, { label: nameInput, color: hex })
+      }
     }
   }
 
-  const handleResetItem = () => {
-    setNameInput(item.defaultLabel)
-    setColorInput(item.defaultColor)
-    onReset(item)
+  const handleResetItems = () => {
+    if (singleItem) {
+      setNameInput(singleItem.defaultLabel)
+      setColorInput(singleItem.defaultColor)
+    } else if (firstItem) {
+      setColorInput(firstItem.defaultColor)
+    }
+    onReset(items)
+  }
+
+  const handleSaveAndClose = async () => {
+    await onFlushSave?.()
+    onClose()
   }
 
   return (
-    <div className="dev-modal-card dev-edit-card" role="dialog" aria-label={`Modifier ${item.id}`}>
+    <div
+      className="dev-modal-card dev-edit-card"
+      role="dialog"
+      aria-label={isMulti ? `Modifier ${items.length} objets` : `Modifier ${singleItem?.id}`}
+    >
       <div className="dev-modal-card__header">
         <span className="dev-modal-card__title">
-          {item.id} · {item.categoryTag}
+          {isMulti
+            ? `${items.length} sélectionnés`
+            : `${singleItem.id} · ${singleItem.categoryTag}`}
         </span>
         <button
           type="button"
           className="dev-modal-card__close"
-          onClick={onClose}
+          onClick={handleSaveAndClose}
           aria-label="Fermer l'édition"
         >
           ×
         </button>
       </div>
 
-      <label className="dev-edit-field">
-        <span className="dev-edit-field__label">Nom</span>
+      <label className={`dev-edit-field ${isMulti ? 'is-disabled' : ''}`}>
+        <span className="dev-edit-field__label">
+          Nom {isMulti ? '(verrouillé en multi-sélection)' : ''}
+        </span>
         <input
           type="text"
           className="dev-modal-search"
-          value={nameInput}
+          value={isMulti ? '' : nameInput}
+          placeholder={isMulti ? 'Impossible de renommer plusieurs locaux' : undefined}
           onChange={handleNameChange}
+          disabled={isMulti}
         />
       </label>
 
       <label className="dev-edit-field">
-        <span className="dev-edit-field__label">Couleur</span>
+        <span className="dev-edit-field__label">
+          {isMulti ? `Couleur (${items.length} éléments)` : 'Couleur'}
+        </span>
         <div className="dev-edit-color-row">
           <input
             type="color"
@@ -148,20 +208,30 @@ function DevEditCard({ item, override, onUpdate, onReset, onClose }) {
         </div>
       </label>
 
+      {saveState?.status && saveState.status !== 'idle' && (
+        <div className={`dev-edit-status is-${saveState.status}`} role="status">
+          {saveState.status === 'saving'
+            ? 'Enregistrement en BD...'
+            : saveState.status === 'error'
+              ? saveState.error || 'Erreur de sauvegarde'
+              : 'Enregistré dans la BD'}
+        </div>
+      )}
+
       <div className="dev-edit-actions">
         <button
           type="button"
           className="dev-modal-filter-btn"
-          onClick={handleResetItem}
+          onClick={handleResetItems}
         >
           Réinitialiser
         </button>
         <button
           type="button"
           className="dev-modal-filter-btn is-active"
-          onClick={onClose}
+          onClick={handleSaveAndClose}
         >
-          Fermer
+          Enregistrer
         </button>
       </div>
     </div>
@@ -175,21 +245,27 @@ export default function DevControlModal({
   pinOverrides = null,
   onUpdateOverride = null,
   onResetOverride = null,
-  onSelectVector = null,
+  onSelectVectors = null,
+  saveState = null,
+  onFlushSave = null,
+  isMobile = false,
 }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('all')
   const [scrollTop, setScrollTop] = useState(0)
-  const [selectedItemKey, setSelectedItemKey] = useState(null)
+  const [selectedItemKeys, setSelectedItemKeys] = useState([])
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false)
   const listRef = useRef(null)
+
+  const selectedKeySet = useMemo(() => new Set(selectedItemKeys), [selectedItemKeys])
 
   const enrichedObjects = useMemo(() => {
     return ALL_VECTOR_OBJECTS.map((item) => {
       const ov = item.kind === 'room' ? roomOverrides?.[item.id] : pinOverrides?.[item.id]
       return {
         ...item,
-        displayLabel: ov?.label ?? item.defaultLabel,
-        displayColor: ov?.color ?? item.defaultColor,
+        displayLabel: ov?.label || item.defaultLabel,
+        displayColor: ov?.color || item.defaultColor,
       }
     })
   }, [roomOverrides, pinOverrides])
@@ -209,16 +285,22 @@ export default function DevControlModal({
     })
   }, [enrichedObjects, activeFilter, searchQuery])
 
-  const selectedItem = useMemo(() => {
-    if (!selectedItemKey) return null
-    return ALL_VECTOR_OBJECTS.find((item) => item.key === selectedItemKey) || null
-  }, [selectedItemKey])
+  const selectedItems = useMemo(() => {
+    return selectedItemKeys.map((k) => VECTOR_BY_KEY.get(k)).filter(Boolean)
+  }, [selectedItemKeys])
 
   if (!isOpen) return null
 
-  const totalHeight = filteredObjects.length * ROW_HEIGHT
-  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN)
-  const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + OVERSCAN * 2
+  const rowHeight = isMobile ? MOBILE_ROW_HEIGHT : DESKTOP_ROW_HEIGHT
+  const viewportHeight = isMobile
+    ? selectedItems.length > 0
+      ? MOBILE_EDIT_VIEWPORT_HEIGHT
+      : MOBILE_VIEWPORT_HEIGHT
+    : DESKTOP_VIEWPORT_HEIGHT
+
+  const totalHeight = filteredObjects.length * rowHeight
+  const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN)
+  const visibleCount = Math.ceil(viewportHeight / rowHeight) + OVERSCAN * 2
   const endIndex = Math.min(filteredObjects.length, startIndex + visibleCount)
   const visibleItems = filteredObjects.slice(startIndex, endIndex)
 
@@ -234,30 +316,98 @@ export default function DevControlModal({
     if (listRef.current) listRef.current.scrollTop = 0
   }
 
-  const handleSelectRow = (item) => {
-    setSelectedItemKey(item.key)
-    onSelectVector?.(item)
+  const handleToggleItemInMulti = (item) => {
+    const exists = selectedKeySet.has(item.key)
+    const nextKeys = exists
+      ? selectedItemKeys.filter((k) => k !== item.key)
+      : [...selectedItemKeys, item.key]
+    setSelectedItemKeys(nextKeys)
+    const nextItems = nextKeys.map((k) => VECTOR_BY_KEY.get(k)).filter(Boolean)
+    onSelectVectors?.(nextItems, exists ? nextItems[nextItems.length - 1] || null : item)
   }
 
-  const activeOverride = selectedItem
-    ? selectedItem.kind === 'room'
-      ? roomOverrides?.[selectedItem.id]
-      : pinOverrides?.[selectedItem.id]
-    : null
+  const handleRowClick = (e, item) => {
+    if (isMultiSelectMode || e.ctrlKey || e.metaKey || e.shiftKey) {
+      handleToggleItemInMulti(item)
+      return
+    }
+    // Sélection simple : clique sur une ligne = modifie uniquement cet élément (garde le nom éditable)
+    setSelectedItemKeys([item.key])
+    onSelectVectors?.([item], item)
+  }
+
+  const handleCheckClick = (e, item) => {
+    e.stopPropagation()
+    handleToggleItemInMulti(item)
+  }
+
+  const handleClearSelection = () => {
+    onFlushSave?.()
+    setSelectedItemKeys([])
+    setIsMultiSelectMode(false)
+    onSelectVectors?.([], null)
+  }
+
+  const handleSelectFiltered = () => {
+    if (filteredObjects.length === 0) return
+    const nextKeys = Array.from(
+      new Set([...selectedItemKeys, ...filteredObjects.map((item) => item.key)]),
+    )
+    setSelectedItemKeys(nextKeys)
+    const nextItems = nextKeys.map((k) => VECTOR_BY_KEY.get(k)).filter(Boolean)
+    onSelectVectors?.(nextItems, filteredObjects[0])
+  }
+
+  const editCardKey = selectedItems.length === 1 ? selectedItems[0].key : `multi:${selectedItems.length}`
 
   return (
-    <div className="dev-modal-dock" role="dialog" aria-label="Panneau développeur">
+    <div
+      className={`dev-modal-dock ${isMobile ? 'is-mobile' : ''} ${selectedItems.length > 0 ? 'has-selection' : ''}`}
+      role="dialog"
+      aria-label="Panneau développeur"
+    >
       <div className="dev-modal-card">
         <div className="dev-modal-card__header">
           <span className="dev-modal-card__title">Dev ({filteredObjects.length})</span>
-          <button
-            type="button"
-            className="dev-modal-card__close"
-            onClick={onClose}
-            aria-label="Fermer"
-          >
-            ×
-          </button>
+          <div className="dev-modal-card__header-actions">
+            <button
+              type="button"
+              className={`dev-modal-filter-btn ${isMultiSelectMode ? 'is-active' : ''}`}
+              onClick={() => setIsMultiSelectMode((prev) => !prev)}
+              aria-pressed={isMultiSelectMode}
+              title="Activer/désactiver la sélection multiple"
+            >
+              Multi
+            </button>
+            {filteredObjects.length > 0 && filteredObjects.length <= 200 && (
+              <button
+                type="button"
+                className="dev-modal-filter-btn"
+                onClick={handleSelectFiltered}
+                title="Tout sélectionner dans la liste filtrée"
+              >
+                Tout sél.
+              </button>
+            )}
+            {selectedItems.length > 0 && (
+              <button
+                type="button"
+                className="dev-modal-filter-btn dev-modal-clear-btn"
+                onClick={handleClearSelection}
+                title="Désélectionner tout"
+              >
+                {selectedItems.length} sél. ×
+              </button>
+            )}
+            <button
+              type="button"
+              className="dev-modal-card__close"
+              onClick={onClose}
+              aria-label="Fermer"
+            >
+              ×
+            </button>
+          </div>
         </div>
 
         <input
@@ -287,7 +437,7 @@ export default function DevControlModal({
         <div
           ref={listRef}
           className="dev-modal-lazy-list"
-          style={{ height: `${VIEWPORT_HEIGHT}px` }}
+          style={{ height: `${viewportHeight}px` }}
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         >
           {filteredObjects.length === 0 ? (
@@ -296,39 +446,62 @@ export default function DevControlModal({
             <div className="dev-modal-lazy-spacer" style={{ height: `${totalHeight}px` }}>
               <div
                 className="dev-modal-lazy-window"
-                style={{ transform: `translateY(${startIndex * ROW_HEIGHT}px)` }}
+                style={{ transform: `translateY(${startIndex * rowHeight}px)` }}
               >
-                {visibleItems.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className={`dev-modal-row ${selectedItemKey === item.key ? 'is-selected' : ''}`}
-                    style={{ height: `${ROW_HEIGHT}px` }}
-                    onClick={() => handleSelectRow(item)}
-                  >
-                    <span
-                      className="dev-modal-row__swatch"
-                      style={{ backgroundColor: item.displayColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="dev-modal-row__name">{item.displayLabel}</span>
-                    <span className="dev-modal-row__tag">{item.categoryTag}</span>
-                  </button>
-                ))}
+                {visibleItems.map((item) => {
+                  const checked = selectedKeySet.has(item.key)
+                  return (
+                    <div
+                      key={item.key}
+                      role="button"
+                      tabIndex={0}
+                      className={`dev-modal-row ${checked ? 'is-selected' : ''}`}
+                      style={{ height: `${rowHeight}px` }}
+                      onClick={(e) => handleRowClick(e, item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          handleRowClick(e, item)
+                        }
+                      }}
+                      aria-pressed={checked}
+                    >
+                      <button
+                        type="button"
+                        className={`dev-modal-row__check ${checked ? 'is-checked' : ''}`}
+                        onClick={(e) => handleCheckClick(e, item)}
+                        aria-label={checked ? `Retirer ${item.displayLabel}` : `Ajouter ${item.displayLabel} à la sélection`}
+                        aria-pressed={checked}
+                      >
+                        {checked ? '✓' : ''}
+                      </button>
+                      <span
+                        className="dev-modal-row__swatch"
+                        style={{ backgroundColor: item.displayColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="dev-modal-row__name">{item.displayLabel}</span>
+                      <span className="dev-modal-row__tag">{item.categoryTag}</span>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {selectedItem && (
+      {selectedItems.length > 0 && (
         <DevEditCard
-          key={selectedItem.key}
-          item={selectedItem}
-          override={activeOverride}
+          key={editCardKey}
+          items={selectedItems}
+          roomOverrides={roomOverrides}
+          pinOverrides={pinOverrides}
           onUpdate={onUpdateOverride}
           onReset={onResetOverride}
-          onClose={() => setSelectedItemKey(null)}
+          onClose={handleClearSelection}
+          saveState={saveState}
+          onFlushSave={onFlushSave}
         />
       )}
     </div>

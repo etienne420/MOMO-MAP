@@ -150,10 +150,27 @@ for (const pin of roomsData.pins || []) {
   PINS_BY_ROOM.get(pin.roomId).push(pin)
 }
 
-// Accepte "a-3133", "A3133", " A-3133 " ...
-export function resolveRoom(text) {
-  if (!normalize(text)) return null
-  return ROOMS_BY_KEY.get(normalize(text)) || ROOMS_BY_COMPACT.get(compact(text)) || null
+// Accepte "a-3133", "A3133", " A-3133 " ou un nom personnalisé (roomOverrides)
+export function resolveRoom(text, roomOverrides = null) {
+  const norm = normalize(text)
+  if (!norm) return null
+  const direct = ROOMS_BY_KEY.get(norm) || ROOMS_BY_COMPACT.get(compact(text))
+  if (direct) return direct
+
+  if (roomOverrides && typeof roomOverrides === 'object') {
+    const targetCompact = compact(text)
+    for (const [roomId, ov] of Object.entries(roomOverrides)) {
+      if (typeof ov?.label !== 'string') continue
+      const labelNorm = normalize(ov.label)
+      if (!labelNorm) continue
+      if (labelNorm === norm || compact(ov.label) === targetCompact) {
+        const room = ROOMS_BY_KEY.get(normalize(roomId)) || ROOMS_BY_COMPACT.get(compact(roomId))
+        if (room) return room
+      }
+    }
+  }
+
+  return null
 }
 
 // Points de départ possibles d'un local : ses portes (pins), sinon son centre
@@ -254,11 +271,11 @@ function shortestPath(startPoints, endPoints) {
 
 // --- API publique ------------------------------------------------------------------
 
-// Retourne { fromId, toId, points: [{x,y}], length, bounds } ou { error }
-export function findRoute(fromText, toText) {
-  const from = resolveRoom(fromText)
+// Retourne { fromId, toId, fromLabel, toLabel, points: [{x,y}], length, bounds } ou { error }
+export function findRoute(fromText, toText, roomOverrides = null) {
+  const from = resolveRoom(fromText, roomOverrides)
   if (!from) return { error: `Local introuvable : ${String(fromText).trim()}` }
-  const to = resolveRoom(toText)
+  const to = resolveRoom(toText, roomOverrides)
   if (!to) return { error: `Local introuvable : ${String(toText).trim()}` }
   if (from.id === to.id) return { error: 'Le départ et la destination sont le même local.' }
 
@@ -267,9 +284,13 @@ export function findRoute(fromText, toText) {
 
   const xs = result.points.map((p) => p.x)
   const ys = result.points.map((p) => p.y)
+  const fromLabel = roomOverrides?.[from.id]?.label?.trim() || from.id
+  const toLabel = roomOverrides?.[to.id]?.label?.trim() || to.id
   return {
     fromId: from.id,
     toId: to.id,
+    fromLabel,
+    toLabel,
     points: result.points,
     length: result.length,
     bounds: {
@@ -283,11 +304,11 @@ export function findRoute(fromText, toText) {
 
 // Calcule un itinéraire depuis une position SVG arbitraire (ex. position GPS de l'utilisateur)
 // vers un local de destination.
-export function findRouteFromPoint(startPoint, toText) {
+export function findRouteFromPoint(startPoint, toText, roomOverrides = null) {
   if (!startPoint || !Number.isFinite(startPoint.x) || !Number.isFinite(startPoint.y)) {
     return { error: 'Position de départ indisponible.' }
   }
-  const to = resolveRoom(toText)
+  const to = resolveRoom(toText, roomOverrides)
   if (!to) return { error: `Local introuvable : ${String(toText).trim()}` }
 
   const result = shortestPath([{ x: startPoint.x, y: startPoint.y }], roomAnchors(to))
@@ -295,9 +316,12 @@ export function findRouteFromPoint(startPoint, toText) {
 
   const xs = result.points.map((p) => p.x)
   const ys = result.points.map((p) => p.y)
+  const toLabel = roomOverrides?.[to.id]?.label?.trim() || to.id
   return {
     fromId: 'Ma position',
     toId: to.id,
+    fromLabel: 'Ma position',
+    toLabel,
     points: result.points,
     length: result.length,
     bounds: {
