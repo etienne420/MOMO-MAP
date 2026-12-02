@@ -684,3 +684,113 @@
     font-size: 10.5px;
   }
 }
+
+/* =========================================================
+   POSITION UTILISATEUR + CÔNE GYROSCOPE + BOUSSOLE
+   ========================================================= */
+.momo-user-location {
+  pointer-events: none;
+}
+
+.momo-user-accuracy {
+  fill: rgba(37, 99, 235, 0.11);
+  stroke: rgba(37, 99, 235, 0.28);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.momo-user-cone-group {
+  transition: transform 90ms linear;
+}
+
+.momo-user-pulse {
+  fill: rgba(37, 99, 235, 0.26);
+  transform-origin: 0 0;
+  animation: momo-user-pulse-anim 2.2s ease-out infinite;
+}
+
+.momo-user-location.is-correcting .momo-user-pulse {
+  fill: rgba(37, 99, 235, 0.42);
+  animation-duration: 0.9s;
+}
+
+@keyframes momo-user-pulse-anim {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.momo-user-dot-outer {
+  fill: #ffffff;
+  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.35));
+}
+
+.momo-user-dot-inner {
+  fill: #2563eb;
+}
+
+.map-canvas-container.is-low-power .momo-user-pulse {
+  animation: none;
+  opacity: 0.28;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .momo-user-pulse {
+    animation: none;
+    opacity: 0.28;
+  }
+
+  .momo-user-cone-group {
+    transition: none;
+  }
+}
+
+/* Bouton boussole pour réinitialiser l'orientation après rotation */
+.momo-compass-btn {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 35;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.momo-compass-btn:hover {
+  background: #ffffff;
+  transform: scale(1.05);
+}
+
+.momo-compass-btn:active {
+  transform: scale(0.95);
+}
+
+.momo-compass-btn.is-mobile {
+  right: 14px;
+  width: 44px;
+  height: 44px;
+}
+
+.google-maps-ctrl-btn-locate {
+  color: #2563eb;
+}
