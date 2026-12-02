@@ -284,6 +284,36 @@ export default function MapPage() {
 
           {/* Bas : barre d'outils + panneau des commodités */}
           <div ref={mobileBottomRef} className="map-mobile-bottom">
+            {/* Local sélectionné : badge flottant au-dessus de la barre d'outils */}
+            {selectedRoomId && (
+              <div className="map-mobile-selected" role="status" aria-live="polite">
+                <span className="map-mobile-selected__dot" aria-hidden="true" />
+                <span className="map-mobile-selected__text">
+                  <span className="map-mobile-selected__caption">Local sélectionné</span>
+                  <strong className="map-mobile-selected__room">
+                    {vectorOverrides.roomOverrides?.[selectedRoomId]?.label ?? selectedRoomId}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  className="map-mobile-selected__close"
+                  onClick={() => {
+                    setSelectedRoomId(null)
+                    setSelectedPinId(null)
+                  }}
+                  aria-label="Désélectionner le local"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M6 6l12 12M18 6L6 18"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+            )}
             <MobileToolbar
               onChangeView={() => mapControlsRef.current?.advanceStage()}
               onRecenter={() => mapControlsRef.current?.recenter()}

@@ -247,6 +247,97 @@ html.is-zoom-locked body {
   pointer-events: none;
 }
 
+/* Badge du local sélectionné (mobile), posé au-dessus de la barre d'outils
+   sans changer la hauteur du bloc du bas (la caméra garde la même zone libre) */
+.map-mobile-selected {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 7px 7px 7px 14px;
+  border-radius: 999px;
+  pointer-events: auto;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.66) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    0 8px 24px -6px rgba(15, 23, 42, 0.18);
+  font-family: var(--font-family-base);
+  animation: map-selected-enter 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes map-selected-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.map-mobile-selected__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.map-mobile-selected__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.map-mobile-selected__caption {
+  font-size: 11px;
+  color: var(--color-text-muted, #64748b);
+}
+
+.map-mobile-selected__room {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text-title, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-mobile-selected__close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--color-text-body, #475569);
+  cursor: pointer;
+}
+
+.map-mobile-selected__close:active {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-mobile-selected {
+    animation: none;
+  }
+}
+
 @keyframes map-sheet-enter {
   from {
     opacity: 0;
@@ -363,6 +454,7 @@ html.momo-low-power :is(
     .map-page-nav-btn,
     .map-page-dev-btn,
     .map-mobile-sheet,
+    .map-mobile-selected,
     .dev-modal-card
   ) {
   -webkit-backdrop-filter: none !important;
