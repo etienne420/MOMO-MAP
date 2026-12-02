@@ -320,3 +320,58 @@ export function fetchCurrentUser() {
   }
   return authedRequest(`/api/users/${uid}`)
 }
+
+export async function fetchMapOverrides() {
+  if (!API_BASE_URL) {
+    throw new Error('Service API non configuré.')
+  }
+  const response = await fetch(getApiUrl('/api/map-overrides'))
+  const text = await response.text()
+  const data = text ? JSON.parse(text) : {}
+  if (!response.ok) {
+    throw new Error(data.message || `Erreur HTTP ${response.status}.`)
+  }
+  return {
+    roomOverrides:
+      data?.roomOverrides && typeof data.roomOverrides === 'object'
+        ? data.roomOverrides
+        : {},
+    pinOverrides:
+      data?.pinOverrides && typeof data.pinOverrides === 'object'
+        ? data.pinOverrides
+        : {},
+  }
+}
+
+export function saveMapOverride(kind, vectorId, patch) {
+  return authedRequest(
+    `/api/map-overrides/${encodeURIComponent(kind)}/${encodeURIComponent(vectorId)}`,
+    {
+      method: 'PUT',
+      body: patch,
+    },
+  )
+}
+
+export function deleteMapOverride(kind, vectorId) {
+  return authedRequest(
+    `/api/map-overrides/${encodeURIComponent(kind)}/${encodeURIComponent(vectorId)}`,
+    {
+      method: 'DELETE',
+    },
+  )
+}
+
+export function saveMapOverridesBulk(items) {
+  return authedRequest('/api/map-overrides/bulk', {
+    method: 'PUT',
+    body: { items },
+  })
+}
+
+export function deleteMapOverridesBulk(items) {
+  return authedRequest('/api/map-overrides/bulk', {
+    method: 'DELETE',
+    body: { items },
+  })
+}
