@@ -219,3 +219,78 @@ export const validateSettingsUpdate = [
   handleValidationErrors,
 ];
 
+export const validateVectorOverrideParams = [
+  param("kind")
+    .isIn(["room", "pin"])
+    .withMessage("Catégorie vectorielle invalide (room ou pin)."),
+  param("vectorId")
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 120 })
+    .withMessage("Identifiant vectoriel invalide."),
+  handleValidationErrors,
+];
+
+export const validateVectorOverrideUpdate = [
+  param("kind")
+    .isIn(["room", "pin"])
+    .withMessage("Catégorie vectorielle invalide (room ou pin)."),
+  param("vectorId")
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 120 })
+    .withMessage("Identifiant vectoriel invalide."),
+  body("label")
+    .optional({ nullable: true })
+    .isString()
+    .withMessage("Le nom doit être une chaîne de caractères.")
+    .trim()
+    .isLength({ max: 120 })
+    .withMessage("Le nom ne peut pas dépasser 120 caractères."),
+  body("color")
+    .optional({ nullable: true })
+    .isString()
+    .withMessage("La couleur doit être une chaîne de caractères.")
+    .trim()
+    .custom((value) => {
+      if (value === "") return true;
+      if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+        throw new Error("Format de couleur invalide (ex. #1e6b37).");
+      }
+      return true;
+    }),
+  handleValidationErrors,
+];
+
+export const validateVectorOverrideBulk = [
+  body("items")
+    .isArray({ min: 1, max: 1000 })
+    .withMessage("La liste des modifications est invalide."),
+  body("items.*.kind")
+    .isIn(["room", "pin"])
+    .withMessage("Catégorie vectorielle invalide (room ou pin)."),
+  body("items.*.vectorId")
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 120 })
+    .withMessage("Identifiant vectoriel invalide."),
+  body("items.*.label")
+    .optional({ nullable: true })
+    .isString()
+    .trim()
+    .isLength({ max: 120 })
+    .withMessage("Le nom ne peut pas dépasser 120 caractères."),
+  body("items.*.color")
+    .optional({ nullable: true })
+    .isString()
+    .trim()
+    .custom((value) => {
+      if (value === "") return true;
+      if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+        throw new Error("Format de couleur invalide (ex. #1e6b37).");
+      }
+      return true;
+    }),
+  handleValidationErrors,
+];
+

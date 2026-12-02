@@ -478,7 +478,7 @@ const RoomLabelsLayer = React.memo(function RoomLabelsLayer({
           room.id === hoveredRoomId ||
           room.id === focusedRoomId ||
           room.id === selectedRoomId
-        const displayText = override?.label ?? (room.label || room.id)
+        const displayText = override?.label || room.label || room.id
         const fontSize = override?.fontSize ?? room.fontSize
         const textStyle = override?.textColor ? { fill: override.textColor } : undefined
         const labelTransform = counterRotate
@@ -511,6 +511,7 @@ export default function MapCanvas({
   theme = null,
   activeAmenityId = null,
   selectedRoomId = null,
+  selectedRoomIds = null,
   selectedPinId = null,
   onSelectRoom = null,
   onExploreStart = null,
@@ -1253,7 +1254,12 @@ export default function MapCanvas({
 
   // Active rooms for highlight polygon overlay
   const activeRooms = useMemo(() => {
-    const ids = [hoveredRoomId, focusedRoomId, selectedRoomId].filter(Boolean)
+    const ids = [
+      hoveredRoomId,
+      focusedRoomId,
+      selectedRoomId,
+      ...(Array.isArray(selectedRoomIds) ? selectedRoomIds : []),
+    ].filter(Boolean)
     if (ids.length === 0) return []
     const seen = new Set()
     const result = []
@@ -1265,7 +1271,7 @@ export default function MapCanvas({
       }
     }
     return result
-  }, [hoveredRoomId, focusedRoomId, selectedRoomId])
+  }, [hoveredRoomId, focusedRoomId, selectedRoomId, selectedRoomIds])
 
   // Zoom to a specific SVG world coordinate (x, y) with optional target rotation and screen anchor ratio
   const zoomToWorldPoint = useCallback(

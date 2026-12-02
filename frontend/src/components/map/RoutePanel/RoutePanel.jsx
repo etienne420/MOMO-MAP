@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { findRoute, findRouteFromPoint } from '../../../utils/routing'
+import { findRoute, findRouteFromPoint, resolveRoom } from '../../../utils/routing'
 import './RoutePanel.css'
 
 function CursorPickIcon() {
@@ -18,6 +18,7 @@ export default function RoutePanel({
   onTogglePick = null,
   pickedRoom = null,
   userLocation = null,
+  roomOverrides = null,
 }) {
   const [depart, setDepart] = useState('')
   const [destination, setDestination] = useState('')
@@ -27,28 +28,34 @@ export default function RoutePanel({
 
   // Calcule et affiche le trajet si les deux champs sont remplis
   const computeRoute = (from, to) => {
-    const result = findRoute(from, to)
+    const result = findRoute(from, to, roomOverrides)
     if (result.error) {
       setStatus({ type: 'error', text: result.error })
       setHasRoute(false)
       onRouteChange?.(null)
       return
     }
-    setStatus({ type: 'ok', text: `Trajet : ${result.fromId} → ${result.toId}` })
+    setStatus({
+      type: 'ok',
+      text: `Trajet : ${result.fromLabel || result.fromId} → ${result.toLabel || result.toId}`,
+    })
     setHasRoute(true)
     onRouteChange?.(result)
   }
 
   // Calcule un trajet depuis la position en direct de l'utilisateur vers un local
   const computeRouteFromLocation = (to) => {
-    const result = findRouteFromPoint(userLocation, to)
+    const result = findRouteFromPoint(userLocation, to, roomOverrides)
     if (result.error) {
       setStatus({ type: 'error', text: result.error })
       setHasRoute(false)
       onRouteChange?.(null)
       return
     }
-    setStatus({ type: 'ok', text: `Trajet : ${result.fromId} → ${result.toId}` })
+    setStatus({
+      type: 'ok',
+      text: `Trajet : ${result.fromLabel || result.fromId} → ${result.toLabel || result.toId}`,
+    })
     setHasRoute(true)
     onRouteChange?.(result)
   }
@@ -76,8 +83,9 @@ export default function RoutePanel({
     } else if (field === 'destination' && !depart.trim() && destination.trim() && userLocation) {
       computeRouteFromLocation(destination)
     } else if (val.trim() && onSelectRoom) {
-      // Un seul champ rempli : on centre simplement la carte sur ce local
-      onSelectRoom(val.trim())
+      // Un seul champ rempli : on résout aussi les noms personnalisés et on centre la carte
+      const resolved = resolveRoom(val.trim(), roomOverrides)
+      onSelectRoom(resolved ? resolved.id : val.trim())
     }
   }
 
