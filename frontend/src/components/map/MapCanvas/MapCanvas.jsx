@@ -884,11 +884,13 @@ export default function MapCanvas({
 
   // Zoom to a specific SVG world coordinate (x, y) with a target relativeZoom
   const zoomToWorldPoint = useCallback(
-    (worldX, worldY, targetRelZoom) => {
+    (worldX, worldY, targetRelZoom, { avoidSidebar = false } = {}) => {
       const el = containerRef.current
       if (!el) return
       const rect = el.getBoundingClientRect()
-      const sidebarOffset = rect.width > 768 ? 260 : 0
+      // Par défaut, le point visé est centré au milieu de l'écran. Le cadrage d'un itinéraire
+      // peut demander d'éviter la barre latérale (avoidSidebar) pour voir tout le trajet.
+      const sidebarOffset = avoidSidebar && rect.width > 768 ? 260 : 0
       const { top, bottom } = insetsRef.current
       const targetScreenX = sidebarOffset + (rect.width - sidebarOffset) / 2
       const targetScreenY = top + Math.max(rect.height - top - bottom, 0) / 2
@@ -954,7 +956,7 @@ export default function MapCanvas({
     const fitZoom = Math.min(availW / Math.max(maxX - minX, 1), availH / Math.max(maxY - minY, 1))
     const insetCoverZ = Math.max(rect.width / SAFE_INSET.width, rect.height / SAFE_INSET.height)
     const relZoom = Math.min(Math.max(fitZoom, insetCoverZ * 1.02) / minZ, 8)
-    zoomToWorldPoint((minX + maxX) / 2, (minY + maxY) / 2, relZoom)
+    zoomToWorldPoint((minX + maxX) / 2, (minY + maxY) / 2, relZoom, { avoidSidebar: true })
   }, [route, zoomToWorldPoint, hideOverlayControls])
 
   // Pendant un glissement, les étiquettes sont recalculées à intervalle régulier. Chaque mise à jour
@@ -1336,8 +1338,7 @@ export default function MapCanvas({
   const handleZoomIn = () => {
     if (!containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
-    const sidebarOffset = rect.width > 768 ? 260 : 0
-    const centerX = sidebarOffset + (rect.width - sidebarOffset) / 2
+    const centerX = rect.width / 2
     const centerY = rect.height / 2
 
     const maxZ = minZoomRef.current * MAX_RELATIVE_ZOOM
@@ -1356,8 +1357,7 @@ export default function MapCanvas({
   const handleZoomOut = () => {
     if (!containerRef.current) return
     const rect = containerRef.current.getBoundingClientRect()
-    const sidebarOffset = rect.width > 768 ? 260 : 0
-    const centerX = sidebarOffset + (rect.width - sidebarOffset) / 2
+    const centerX = rect.width / 2
     const centerY = rect.height / 2
 
     const minZ = minZoomRef.current
