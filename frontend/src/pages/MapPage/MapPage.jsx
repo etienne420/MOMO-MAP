@@ -18,6 +18,11 @@ import {
   setDevModeSetting,
   getDevViewSettings,
   setDevViewSettings,
+  fetchMapOverrides,
+  saveMapOverride,
+  saveMapOverridesBulk,
+  deleteMapOverride,
+  deleteMapOverridesBulk,
 } from '../../services/auth'
 import {
   loadVectorOverrides,
@@ -32,6 +37,7 @@ import './MapPage.css'
 export default function MapPage() {
   const [activeAmenityId, setActiveAmenityId] = useState(null)
   const [selectedRoomId, setSelectedRoomId] = useState(null)
+  const [devSelectedRoomIds, setDevSelectedRoomIds] = useState([])
   const [selectedPinId, setSelectedPinId] = useState(null)
   const [pickingField, setPickingField] = useState(null)
   const [pickedRoom, setPickedRoom] = useState(null)
@@ -47,7 +53,11 @@ export default function MapPage() {
   const [devViewNames, setDevViewNames] = useState(() => initialDevView.devViewNames)
   const [isDevModalOpen, setIsDevModalOpen] = useState(false)
   const [vectorOverrides, setVectorOverrides] = useState(() => loadVectorOverrides())
+  const vectorOverridesRef = useRef(vectorOverrides)
+  const [overrideSaveState, setOverrideSaveState] = useState({ status: 'idle', error: null })
   const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(getCurrentUserId()))
+  const overrideSaveTimersRef = useRef(new Map())
+  const pendingOverridesRef = useRef(new Map())
   const navigate = useNavigate()
 
   // Sur mobile : carte plein écran, itinéraire en haut, barre d'outils et commodités en bas
@@ -166,42 +176,206 @@ export default function MapPage() {
     return () => window.removeEventListener('focus', load)
   }, [])
 
-  const handleUpdateOverride = useCallback((item, patch) => {
-    setVectorOverrides((prev) => {
-      const bucketKey = item.kind === 'pin' ? 'pinOverrides' : 'roomOverrides'
-      const next = {
-        ...prev,
-        [bucketKey]: {
-          ...prev[bucketKey],
-          [item.id]: {
-            ...prev[bucketKey][item.id],
-            ...patch,
-          },
-        },
+  // Charge les noms et couleurs personnalisés enregistrés dans la base de données pour tous les utilisateurs
+  useEffect(() => {
+    let cancelled = false
+    const syncOverrides = () => {
+      fetchMapOverrides()
+        .then((remote) => {
+          if (cancelled) return
+          vectorOverridesRef.current = remote
+          setVectorOverrides(remote)
+          saveVectorOverrides(remote)
+        })
+        .catch(() => {
+          // Serveur injoignable : on conserve le cache local de la session
+        })
+    }
+    syncOverrides()
+    window.addEventListener('focus', syncOverrides)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', syncOverrides)
+    }
+  }, [])
+
+  const persistOverrideToDb = useCallback(async (kind, vectorId, patch) => {
+    setOverrideSaveState({ status: 'saving', error: null })
+    try {
+      await saveMapOverride(kind, vectorId, patch)
+      setOverrideSaveState({ status: 'saved', error: null })
+    } catch (err) {
+      setOverrideSaveState({
+        status: 'error',
+        error: err?.message || 'Erreur lors de la sauvegarde en BD.',
+      })
+    }
+  }, [])
+
+  const flushPendingOverrides = useCallback(async () => {
+    const entries = Array.from(pendingOverridesRef.current.entries())
+    for (const [key, timer] of overrideSaveTimersRef.current.entries()) {
+      window.clearTimeout(timer)
+      overrideSaveTimersRef.current.delete(key)
+    }
+    if (entries.length === 0) return
+    pendingOverridesRef.current.clear()
+
+    if (entries.length === 1) {
+      const [, entry] = entries[0]
+      await persistOverrideToDb(entry.kind, entry.id, entry.patch)
+      return
+    }
+
+    setOverrideSaveState({ status: 'saving', error: null })
+    try {
+      await saveMapOverridesBulk(
+        entries.map(([, entry]) => ({
+          kind: entry.kind,
+          vectorId: entry.id,
+          ...entry.patch,
+        })),
+      )
+      setOverrideSaveState({ status: 'saved', error: null })
+    } catch (err) {
+      setOverrideSaveState({
+        status: 'error',
+        error: err?.message || 'Erreur lors de la sauvegarde groupée en BD.',
+      })
+    }
+  }, [persistOverrideToDb])
+
+  useEffect(() => {
+    const timersMap = overrideSaveTimersRef.current
+    return () => {
+      for (const timer of timersMap.values()) {
+        window.clearTimeout(timer)
       }
-      saveVectorOverrides(next)
-      return next
-    })
+      timersMap.clear()
+    }
   }, [])
 
-  const handleResetOverride = useCallback((item) => {
-    setVectorOverrides((prev) => {
-      const bucketKey = item.kind === 'pin' ? 'pinOverrides' : 'roomOverrides'
-      const updatedBucket = { ...prev[bucketKey] }
-      delete updatedBucket[item.id]
-      const next = { ...prev, [bucketKey]: updatedBucket }
+  const handleUpdateOverrides = useCallback(
+    (itemsOrItem, patch) => {
+      const items = Array.isArray(itemsOrItem) ? itemsOrItem : [itemsOrItem]
+      if (items.length === 0) return
+
+      const prev = vectorOverridesRef.current
+      const nextRooms = { ...prev.roomOverrides }
+      const nextPins = { ...prev.pinOverrides }
+      const computedPatches = []
+
+      for (const item of items) {
+        const bucket = item.kind === 'pin' ? nextPins : nextRooms
+        const updatedEntry = {
+          ...bucket[item.id],
+          ...patch,
+        }
+        bucket[item.id] = updatedEntry
+        computedPatches.push({
+          kind: item.kind,
+          id: item.id,
+          patch: updatedEntry,
+        })
+      }
+
+      const next = { roomOverrides: nextRooms, pinOverrides: nextPins }
+      vectorOverridesRef.current = next
+      setVectorOverrides(next)
       saveVectorOverrides(next)
-      return next
-    })
+
+      if (getSessionRole() !== 'admin') return
+
+      for (const entry of computedPatches) {
+        const pendingKey = `${entry.kind}:${entry.id}`
+        const existingTimer = overrideSaveTimersRef.current.get(pendingKey)
+        if (existingTimer) window.clearTimeout(existingTimer)
+        pendingOverridesRef.current.set(pendingKey, entry)
+      }
+
+      setOverrideSaveState({ status: 'saving', error: null })
+
+      const batchKey = items.length > 1 ? '__bulk__' : `${items[0].kind}:${items[0].id}`
+      const existingBatchTimer = overrideSaveTimersRef.current.get(batchKey)
+      if (existingBatchTimer) window.clearTimeout(existingBatchTimer)
+
+      const timer = window.setTimeout(() => {
+        overrideSaveTimersRef.current.delete(batchKey)
+        flushPendingOverrides()
+      }, 450)
+      overrideSaveTimersRef.current.set(batchKey, timer)
+    },
+    [flushPendingOverrides],
+  )
+
+  const handleResetOverrides = useCallback(async (itemsOrItem) => {
+    const items = Array.isArray(itemsOrItem) ? itemsOrItem : [itemsOrItem]
+    if (items.length === 0) return
+
+    for (const item of items) {
+      const pendingKey = `${item.kind}:${item.id}`
+      const existingTimer = overrideSaveTimersRef.current.get(pendingKey)
+      if (existingTimer) {
+        window.clearTimeout(existingTimer)
+        overrideSaveTimersRef.current.delete(pendingKey)
+      }
+      pendingOverridesRef.current.delete(pendingKey)
+    }
+
+    const prev = vectorOverridesRef.current
+    const nextRooms = { ...prev.roomOverrides }
+    const nextPins = { ...prev.pinOverrides }
+    for (const item of items) {
+      if (item.kind === 'pin') delete nextPins[item.id]
+      else delete nextRooms[item.id]
+    }
+    const next = { roomOverrides: nextRooms, pinOverrides: nextPins }
+    vectorOverridesRef.current = next
+    setVectorOverrides(next)
+    saveVectorOverrides(next)
+
+    if (getSessionRole() !== 'admin') return
+    setOverrideSaveState({ status: 'saving', error: null })
+    try {
+      if (items.length === 1) {
+        await deleteMapOverride(items[0].kind, items[0].id)
+      } else {
+        await deleteMapOverridesBulk(
+          items.map((item) => ({ kind: item.kind, vectorId: item.id })),
+        )
+      }
+      setOverrideSaveState({ status: 'saved', error: null })
+    } catch (err) {
+      setOverrideSaveState({
+        status: 'error',
+        error: err?.message || 'Erreur lors de la réinitialisation en BD.',
+      })
+    }
   }, [])
 
-  const handleSelectVector = useCallback((item) => {
-    if (item.kind === 'pin') {
-      setSelectedPinId(item.id)
-      if (item.roomId) setSelectedRoomId(item.roomId)
+  const handleSelectVectors = useCallback((selectedItems, focusItem = null) => {
+    const list = Array.isArray(selectedItems) ? selectedItems : selectedItems ? [selectedItems] : []
+    const roomIds = []
+    for (const it of list) {
+      if (it.kind === 'pin') {
+        if (it.roomId) roomIds.push(it.roomId)
+      } else {
+        roomIds.push(it.id)
+      }
+    }
+    setDevSelectedRoomIds(roomIds)
+
+    const target = focusItem || list[list.length - 1] || null
+    if (!target) {
+      setSelectedPinId(null)
+      return
+    }
+    if (target.kind === 'pin') {
+      setSelectedPinId(target.id)
+      if (target.roomId) setSelectedRoomId(target.roomId)
     } else {
       setSelectedPinId(null)
-      setSelectedRoomId(item.id)
+      setSelectedRoomId(target.id)
     }
   }, [])
 
@@ -244,7 +418,14 @@ export default function MapPage() {
     <button
       type="button"
       className={`${isMobile ? 'mobile-toolbar__dev' : 'map-page-dev-btn'} ${isDevModalOpen ? 'is-open' : ''}`}
-      onClick={() => setIsDevModalOpen((prev) => !prev)}
+      onClick={() => {
+        setIsDevModalOpen((prev) => {
+          const next = !prev
+          if (next && isMobile) setIsSheetOpen(false)
+          if (!next) setDevSelectedRoomIds([])
+          return next
+        })
+      }}
       aria-pressed={isDevModalOpen}
     >
       Dev
@@ -262,6 +443,7 @@ export default function MapPage() {
         showCorridorPath={isDevMode && devViewPath}
         activeAmenityId={activeAmenityId}
         selectedRoomId={selectedRoomId}
+        selectedRoomIds={isDevModalOpen ? devSelectedRoomIds : null}
         selectedPinId={selectedPinId}
         onSelectRoom={handleMapRoomSelect}
         onExploreStart={isMobile ? handleExploreStart : undefined}
@@ -284,12 +466,18 @@ export default function MapPage() {
           {!isMobile && devToggle}
           <DevControlModal
             isOpen={isDevModalOpen}
-            onClose={() => setIsDevModalOpen(false)}
+            onClose={() => {
+              flushPendingOverrides()
+              setIsDevModalOpen(false)
+            }}
             roomOverrides={vectorOverrides.roomOverrides}
             pinOverrides={vectorOverrides.pinOverrides}
-            onUpdateOverride={handleUpdateOverride}
-            onResetOverride={handleResetOverride}
-            onSelectVector={handleSelectVector}
+            onUpdateOverride={handleUpdateOverrides}
+            onResetOverride={handleResetOverrides}
+            onSelectVectors={handleSelectVectors}
+            saveState={overrideSaveState}
+            onFlushSave={flushPendingOverrides}
+            isMobile={isMobile}
           />
         </>
       )}
@@ -312,6 +500,7 @@ export default function MapPage() {
               onTogglePick={handleTogglePick}
               pickedRoom={pickedRoom}
               userLocation={userLoc.visible ? userLoc.position : null}
+              roomOverrides={vectorOverrides.roomOverrides}
             />
           </header>
 
@@ -324,7 +513,7 @@ export default function MapPage() {
                 <span className="map-mobile-selected__text">
                   <span className="map-mobile-selected__caption">Local sélectionné</span>
                   <strong className="map-mobile-selected__room">
-                    {vectorOverrides.roomOverrides?.[selectedRoomId]?.label ?? selectedRoomId}
+                    {vectorOverrides.roomOverrides?.[selectedRoomId]?.label || selectedRoomId}
                   </strong>
                 </span>
                 <button
@@ -427,6 +616,7 @@ export default function MapPage() {
             onTogglePick={handleTogglePick}
             pickedRoom={pickedRoom}
             userLocation={userLoc.visible ? userLoc.position : null}
+            roomOverrides={vectorOverrides.roomOverrides}
           />
           <AmenitiesPanel
             activeAmenityId={activeAmenityId}
