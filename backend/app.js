@@ -9,6 +9,7 @@ import { connectDB } from "./utils/db.js";
 import usersRoutes from "./routes/users-routes.js";
 import avatarsRoutes from "./routes/avatars-routes.js";
 import themesRoutes from "./routes/themes-routes.js";
+import vectorOverridesRoutes from "./routes/vector-overrides-routes.js";
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI;
@@ -44,7 +45,7 @@ app.use(express.json());
 // 4. Configuration CORS
 const corsOptions = {
   origin: process.env.CLIENT_URL || "*",
-  methods: ["GET", "POST", "PATCH", "DELETE"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   allowedHeaders: [
     "Origin",
     "X-Requested-With",
@@ -67,6 +68,7 @@ app.get("/", (req, res) => {
 app.use("/api/users", usersRoutes);
 app.use("/api/avatars", avatarsRoutes);
 app.use("/api/themes", themesRoutes);
+app.use("/api/map-overrides", vectorOverridesRoutes);
 
 // 7. Route 404
 app.use((req, res, next) => {
