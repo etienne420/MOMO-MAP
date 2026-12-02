@@ -10,7 +10,12 @@ import {
   getDevViewSettings,
   setDevViewSettings,
 } from '../../services/auth'
-import { getMotionBlurSetting, setMotionBlurSetting } from '../../utils/motionBlurSetting'
+import {
+  getMotionBlurSetting,
+  setMotionBlurSetting,
+  getPerformanceModeSetting,
+  setPerformanceModeSetting,
+} from '../../utils/displaySettings'
 import './SettingsPage.css'
 
 const TOGGLES = [
@@ -31,6 +36,7 @@ export default function SettingsPage() {
   }))
   const [status, setStatus] = useState('')
   const [motionBlur, setMotionBlur] = useState(() => getMotionBlurSetting())
+  const [performanceMode, setPerformanceMode] = useState(() => getPerformanceModeSetting())
 
   const changeMotionBlur = (value) => {
     setMotionBlur(setMotionBlurSetting(value))
@@ -147,6 +153,17 @@ export default function SettingsPage() {
             />
           </label>
         ))}
+        <label className="settings-row">
+          <span>
+            Mode performance
+            <small className="settings-row__hint">Moins d'effets visuels, carte plus fluide</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={performanceMode}
+            onChange={() => setPerformanceMode(setPerformanceModeSetting(!performanceMode))}
+          />
+        </label>
         <label className="settings-row settings-row--slider">
           <span>Flou de mouvement</span>
           <span className="settings-slider">

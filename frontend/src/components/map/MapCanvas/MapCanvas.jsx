@@ -10,7 +10,7 @@ import React, {
 import mapFinalSvgRaw from '../../../assets/map/MAP-FINAL.svg?raw'
 import momoRoomsData from '../../../assets/map/momo-main-rooms.json'
 import { getMapThemeVars } from '../../../utils/theme'
-import { getMotionBlurSetting } from '../../../utils/motionBlurSetting'
+import { getMotionBlurSetting, getPerformanceModeSetting } from '../../../utils/displaySettings'
 import './MapCanvas.css'
 
 const MAP_WIDTH = momoRoomsData.viewBox.width // 5483
@@ -150,10 +150,11 @@ const MAX_RELATIVE_ZOOM = 12
 // Activé d'emblée si le matériel annonce peu de ressources, ou en cours de route si le zoom
 // tourne sous ~35 images/s. Mémorisé pour la session pour ne pas repartir en mode normal.
 const LOW_POWER_KEY = 'momo-map.low-power'
-const LOW_POWER_FRAME_MS = 28 // durée médiane d'une image au-delà de laquelle on passe en mode économie
+const LOW_POWER_FRAME_MS = 24 // durée médiane d'une image au-delà de laquelle on passe en mode économie
 const LOW_POWER_MIN_SAMPLES = 12
 
 function detectLowPowerHardware() {
+  if (getPerformanceModeSetting()) return true
   try {
     if (window.sessionStorage.getItem(LOW_POWER_KEY) === 'true') return true
   } catch {
@@ -354,6 +355,8 @@ export default function MapCanvas({
     bottom: viewportInsets?.bottom || 0,
   }
   const cameraSvgRef = useRef(null)
+  // Calque séparé pour l'itinéraire : ses animations ne forcent pas à redessiner toute la carte
+  const routeSvgRef = useRef(null)
   const movingTimeoutRef = useRef(null)
   const buildingRoomsWrapperRef = useRef(null)
 
@@ -374,6 +377,14 @@ export default function MapCanvas({
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 })
   const [isLowPower, setIsLowPower] = useState(() => detectLowPowerHardware())
   const isLowPowerRef = useRef(isLowPower)
+
+  // Le mode économie touche aussi les panneaux posés sur la carte (effet verre dépoli) :
+  // on le signale sur <html> pour que leur CSS puisse l'alléger.
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('momo-low-power', isLowPower)
+    return () => root.classList.remove('momo-low-power')
+  }, [isLowPower])
   const frameSamplesRef = useRef([])
 
   const hoveredRoomIdRef = useRef(null)
@@ -437,21 +448,18 @@ export default function MapCanvas({
   // A CSS transform lets the browser composite the map on the GPU instead of re-rasterizing
   // every SVG path on each frame (big win on older / integrated GPUs).
   const applyCameraTransform = useCallback((p, z) => {
-    if (cameraSvgRef.current) {
-      cameraSvgRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${z})`
-    }
+    const transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${z})`
+    if (cameraSvgRef.current) cameraSvgRef.current.style.transform = transform
+    if (routeSvgRef.current) routeSvgRef.current.style.transform = transform
   }, [])
 
   // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
   // s'applique avant le scale de la caméra, donc on le divise par le zoom pour garder la même taille.
   const applyMotionBlur = useCallback((px, z = 1) => {
-    const svg = cameraSvgRef.current
-    if (!svg) return
-    if (px < 0.15 || !z) {
-      if (svg.style.filter) svg.style.filter = ''
-      return
+    const value = px < 0.15 || !z ? '' : `blur(${(px / z).toFixed(3)}px)`
+    for (const svg of [cameraSvgRef.current, routeSvgRef.current]) {
+      if (svg && svg.style.filter !== value) svg.style.filter = value
     }
-    svg.style.filter = `blur(${(px / z).toFixed(3)}px)`
   }, [])
 
   // While the camera moves, promote the SVG to its own GPU layer (will-change) so it is scaled
@@ -463,11 +471,14 @@ export default function MapCanvas({
       clearTimeout(movingTimeoutRef.current)
       movingTimeoutRef.current = null
     }
+    const routeSvg = routeSvgRef.current
     if (moving) {
       svg.classList.add('is-moving')
+      routeSvg?.classList.add('is-moving')
     } else {
       movingTimeoutRef.current = setTimeout(() => {
         svg.classList.remove('is-moving')
+        routeSvg?.classList.remove('is-moving')
         movingTimeoutRef.current = null
       }, 150)
     }
@@ -1641,9 +1652,6 @@ export default function MapCanvas({
             </>
           )}
 
-          {/* Itinéraire entre le départ et la destination */}
-          <RouteLayer route={route} />
-
           {/* DOLL 4: Room Vector Names Layer */}
           {showRoomNames && (
             <RoomLabelsLayer
@@ -1656,6 +1664,21 @@ export default function MapCanvas({
             />
           )}
         </g>
+      </svg>
+
+      {/* Itinéraire entre le départ et la destination, dans son propre calque GPU par-dessus la carte.
+          Le tracé et les tirets animés ne redessinent ainsi que ce calque, pas les 1000+ formes de la carte. */}
+      <svg
+        ref={routeSvgRef}
+        className={`map-canvas-svg map-canvas-route-svg ${route ? 'has-route' : ''}`}
+        width={MAP_WIDTH}
+        height={MAP_HEIGHT}
+        viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
+        fill="none"
+        style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }}
+        aria-hidden="true"
+      >
+        <RouteLayer route={route} />
       </svg>
 
       {/* Russian-Doll Zoom Stage Indicator Pill (Bottom Center) */}

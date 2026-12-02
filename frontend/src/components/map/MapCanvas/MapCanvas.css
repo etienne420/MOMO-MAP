@@ -184,7 +184,17 @@
   animation: momo-route-draw 1.6s cubic-bezier(0.45, 0, 0.55, 1) 0.4s forwards;
 }
 
-/* Points blancs qui avancent le long du trajet pour indiquer le sens de la marche */
+/* Calque de l'itinéraire : SVG séparé posé sur la carte, avec la même caméra */
+.map-canvas-route-svg {
+  pointer-events: none;
+}
+
+/* Tirets en pause pendant que la caméra bouge : une animation de moins à dessiner par image */
+.map-canvas-route-svg.is-moving .momo-route-flow {
+  animation-play-state: paused;
+}
+
+/* Tirets blancs qui avancent le long du trajet pour indiquer le sens de la marche */
 .momo-route-flow {
   fill: none;
   stroke: #ffffff;
@@ -564,7 +574,10 @@
   animation: none;
 }
 
-/* Mode économie : le tracé du trajet et ses tirets restent animés (une seule ligne, coût faible) */
+/* Mode économie : le tracé du trajet reste animé (une seule fois), mais pas les tirets en boucle */
+.map-canvas-container.is-low-power .momo-route-flow {
+  display: none;
+}
 
 /* Le contour des étiquettes est coûteux à dessiner : plus fin en mode économie */
 .map-canvas-container.is-low-power .momo-room-label-text {

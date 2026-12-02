@@ -69,3 +69,10 @@
   font-variant-numeric: tabular-nums;
   font-size: 14px;
 }
+
+.settings-row__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--color-text-muted, #64748b);
+}

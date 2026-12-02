@@ -346,3 +346,26 @@ html.is-zoom-locked body {
     transition: none;
   }
 }
+
+/* ==========================================================================
+   Mode économie / mode performance (classe posée sur <html> par MapCanvas)
+   L'effet « verre dépoli » (backdrop-filter) doit recalculer son flou à chaque image quand la
+   carte bouge en dessous : c'est l'effet le plus coûteux sur les ordinateurs portables.
+   On le remplace par un fond blanc presque opaque, visuellement très proche.
+   ========================================================================== */
+html.momo-low-power :is(
+    .amenities-card,
+    .route-card,
+    .momo-zoom-stage-pill,
+    .google-maps-btn-stack,
+    .google-maps-ctrl-btn-single,
+    .mobile-toolbar__group,
+    .map-page-nav-btn,
+    .map-page-dev-btn,
+    .map-mobile-sheet,
+    .dev-modal-card
+  ) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.97) 0%, rgba(250, 250, 252, 0.93) 100%) !important;
+}
