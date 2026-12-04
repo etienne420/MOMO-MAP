@@ -66,6 +66,8 @@ export default function MapPage() {
 
   // Position GPS + gyroscope révélés automatiquement une fois l'utilisateur connecté (mobile uniquement)
   const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && isMobile })
+  // Bouton « Ma position » à 3 états, comme Google Maps : 'off' -> 'follow' -> 'compass'
+  const [followMode, setFollowMode] = useState('off')
 
   // La carte a son propre zoom : on empêche le navigateur de zoomer toute la page
   usePageZoomLock()
@@ -399,20 +401,32 @@ export default function MapPage() {
     setPickingField((prev) => (prev === field ? null : field))
   }, [])
 
-  const { refreshLocation, position: userPosition } = userLoc
+  const { refreshLocation, position: userPosition, hasHeading: userHasHeading } = userLoc
 
+  // 1er tap : centre sur ma position et la suit. 2e tap : mode boussole (la carte tourne avec moi).
+  // 3e tap : retour au suivi, Nord en haut. Déplacer la carte à la main arrête le suivi.
   const handleLocate = useCallback(async () => {
     if (isMobile) setIsSheetOpen(false)
     if (!isLoggedIn) {
       mapControlsRef.current?.recenter()
       return
     }
-    const updated = await refreshLocation()
-    const targetPos = updated?.position || userPosition
-    if (targetPos) {
-      mapControlsRef.current?.focusLocation(targetPos)
+    if (followMode === 'off' || !userPosition) {
+      const updated = await refreshLocation()
+      const targetPos = updated?.position || userPosition
+      if (targetPos) {
+        mapControlsRef.current?.focusLocation(targetPos)
+        setFollowMode('follow')
+      }
+      return
     }
-  }, [isLoggedIn, isMobile, refreshLocation, userPosition])
+    if (followMode === 'follow') {
+      setFollowMode(userHasHeading ? 'compass' : 'follow')
+      if (!userHasHeading) mapControlsRef.current?.focusLocation(userPosition)
+      return
+    }
+    setFollowMode('follow')
+  }, [isLoggedIn, isMobile, refreshLocation, userPosition, followMode, userHasHeading])
 
   const devToggle = isDevMode && (
     <button
@@ -454,10 +468,10 @@ export default function MapPage() {
         hideOverlayControls={isMobile}
         viewportInsets={viewportInsets}
         controlRef={mapControlsRef}
-        userLocation={isMobile && userLoc.visible ? userLoc.position : null}
-        userHeading={isMobile ? userLoc.heading : null}
-        userAccuracy={userLoc.accuracySvg}
-        isUserCorrecting={userLoc.isCorrecting}
+        userLocationStore={userLoc.store}
+        showUserLocation={isMobile && userLoc.visible}
+        followMode={followMode}
+        onFollowModeChange={setFollowMode}
         onLocate={isMobile && isLoggedIn ? handleLocate : null}
       />
 
@@ -538,6 +552,8 @@ export default function MapPage() {
             )}
             <MobileToolbar
               onLocate={handleLocate}
+              followMode={followMode}
+              locationStatus={userLoc.status}
               onOpenSettings={() => navigate('/settings')}
               onOpenShop={() => navigate('/shop')}
               onOpenProfile={() => navigate('/settings')}

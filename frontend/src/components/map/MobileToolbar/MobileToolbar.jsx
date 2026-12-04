@@ -13,6 +13,32 @@ function LocateIcon() {
   )
 }
 
+// Mode suivi : flèche de navigation pleine (comme Google Maps)
+function FollowIcon() {
+  return (
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2.5 19.5 20.6c.2.5-.3 1-.8.7L12 17.4l-6.7 3.9c-.5.3-1-.2-.8-.7L12 2.5Z" />
+    </svg>
+  )
+}
+
+// Mode boussole : aiguille rouge et grise
+function CompassIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <polygon points="12,4.6 14.6,12 12,10.8 9.4,12" fill="#dc2626" />
+      <polygon points="12,19.4 14.6,12 12,13.2 9.4,12" fill="currentColor" opacity="0.55" />
+    </svg>
+  )
+}
+
+const LOCATE_LABELS = {
+  off: 'Ma position',
+  follow: 'Suivre ma position — touchez pour orienter la carte avec la boussole',
+  compass: 'Mode boussole — touchez pour revenir au Nord en haut',
+}
+
 export function GearIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -43,6 +69,8 @@ export function UserIcon() {
 // Barre d'outils flottante de la carte sur mobile (au-dessus du panneau des commodités)
 export default function MobileToolbar({
   onLocate,
+  followMode = 'off',
+  locationStatus = 'idle',
   onOpenSettings,
   onOpenShop,
   onOpenProfile,
@@ -56,8 +84,15 @@ export default function MobileToolbar({
   return (
     <nav className="mobile-toolbar" aria-label="Outils de la carte">
       <div className="mobile-toolbar__group">
-        <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onLocate} aria-label="Ma position" title="Ma position">
-          <LocateIcon />
+        <button
+          type="button"
+          className={`mobile-toolbar__btn mobile-toolbar__btn--tinted mobile-toolbar__locate is-${followMode} ${locationStatus === 'locating' ? 'is-locating' : ''}`}
+          onClick={onLocate}
+          aria-label={locationStatus === 'denied' ? 'Ma position (localisation refusée)' : LOCATE_LABELS[followMode]}
+          aria-pressed={followMode !== 'off'}
+          title={LOCATE_LABELS[followMode]}
+        >
+          {followMode === 'compass' ? <CompassIcon /> : followMode === 'follow' ? <FollowIcon /> : <LocateIcon />}
         </button>
         <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onOpenSettings} aria-label="Paramètres" title="Paramètres">
           <GearIcon />

@@ -1,43 +1,51 @@
 // hooks/useUserLocationAndGyro.js
-// Suit la position GPS de l'utilisateur connecté, lit l'orientation du téléphone
-// (gyroscope / boussole), prédit le déplacement entre les mises à jour GPS (dead reckoning)
-// et recale en douceur le point sur la position réelle si la prédiction diverge.
+// Position GPS de l'utilisateur connecté et orientation du téléphone, façon Google Maps :
+//  - chaque mesure GPS passe par un filtre de Kalman (utils/locationFilter.js) qui écarte
+//    les mesures aberrantes et pondère selon la précision annoncée par le téléphone ;
+//  - entre deux mesures, le point glisse en douceur (et prolonge le mouvement si on marche) ;
+//  - la boussole est corrigée de la déclinaison magnétique (Nord magnétique -> Nord vrai) ;
+//  - la position animée est diffusée par un « store » (abonnement) pour ne pas re-rendre
+//    toute la carte à chaque image.
+// Pas de fausse position : tant que le GPS n'a rien donné, aucun point n'est affiché.
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
-  CAMPUS_ANCHOR_SVG,
   SVG_UNITS_PER_METER,
-  createPositionPredictor,
   lerpAngle,
+  magneticToTrueHeading,
   normalizeAngle360,
   projectGpsToMap,
-  shortestAngleDelta,
 } from '../utils/geoCalibration'
+import { createLocationFilter, createLocationStore } from '../utils/locationFilter'
+
+// Sans nouvelle mesure depuis ce délai, le point devient gris (position périmée)
+const STALE_AFTER_MS = 25000
+// Constantes de lissage de l'affichage (plus grand = suit plus vite)
+const POSITION_SMOOTHING = 6
+const HEADING_SMOOTHING = 9
+// Au-delà de ce saut (après un rejet / une réinitialisation du filtre), le point se téléporte
+const TELEPORT_DISTANCE_SVG = 60 * SVG_UNITS_PER_METER
+// Le cap GPS (direction de déplacement) remplace la boussole si elle se tait depuis ce délai
+const COMPASS_SILENCE_MS = 3000
 
 function getScreenOrientationAngle() {
   if (typeof window === 'undefined') return 0
-  if (typeof window.screen?.orientation?.angle === 'number') {
-    return window.screen.orientation.angle
-  }
-  if (typeof window.orientation === 'number') {
-    return window.orientation
-  }
+  if (typeof window.screen?.orientation?.angle === 'number') return window.screen.orientation.angle
+  if (typeof window.orientation === 'number') return window.orientation
   return 0
 }
 
-function extractCompassHeading(event) {
+// Cap magnétique du haut de l'écran (degrés horaires depuis le Nord magnétique), ou null
+function extractMagneticHeading(event) {
   if (!event) return null
   const screenAngle = getScreenOrientationAngle()
-
-  // iOS Safari fournit directement le cap boussole (degrés horaires depuis le Nord)
+  // iOS Safari : cap boussole fourni directement (par rapport au Nord magnétique)
   if (typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)) {
     return normalizeAngle360(event.webkitCompassHeading + screenAngle)
   }
-
-  // Android / standard : alpha tourne dans le sens anti-horaire depuis le Nord
+  // Android : alpha tourne dans le sens anti-horaire depuis le Nord
   if (typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
     return normalizeAngle360(360 - event.alpha + screenAngle)
   }
-
   return null
 }
 
@@ -50,171 +58,118 @@ function requiresIosSensorPermission() {
 }
 
 export default function useUserLocationAndGyro({ enabled = false } = {}) {
-  const [position, setPosition] = useState(null) // { x, y } affiché (prédit / recalé)
-  const [actualPosition, setActualPosition] = useState(null) // { x, y } réel du dernier GPS
-  const [heading, setHeading] = useState(null) // degrés horaires depuis le Nord vrai (0..360)
-  const [accuracySvg, setAccuracySvg] = useState(32) // rayon d'incertitude en unités SVG
-  const [isCorrecting, setIsCorrecting] = useState(false)
-  const [status, setStatus] = useState('idle') // 'idle' | 'locating' | 'live' | 'anchored' | 'fallback'
+  // État React : seulement ce qui change rarement (une fois par mesure GPS au plus)
+  const [position, setPosition] = useState(null) // position filtrée { x, y } (unités SVG)
+  const [accuracySvg, setAccuracySvg] = useState(null)
+  const [hasHeading, setHasHeading] = useState(false)
+  const [status, setStatus] = useState('idle') // idle | locating | live | anchored | denied | unavailable
   const [needsCompassPermission, setNeedsCompassPermission] = useState(() =>
     requiresIosSensorPermission(),
   )
 
-  const predictorRef = useRef(null)
+  // Position et cap animés, diffusés à chaque image (point bleu, caméra qui suit)
+  const storeRef = useRef(null)
+  if (!storeRef.current) storeRef.current = createLocationStore()
+  const store = storeRef.current
+
+  const filterRef = useRef(null)
   const offCampusOriginRef = useRef(null)
-  const headingRef = useRef(null)
-  const hasAbsoluteHeadingRef = useRef(false)
-  const motionSpeedRef = useRef(0)
-  const lastMotionStepAtRef = useRef(0)
-  const lastGravityRef = useRef({ x: 0, y: 0, z: 9.81 })
+  const lastFixAtRef = useRef(0)
+  const headingTargetRef = useRef(null) // cap visé (Nord vrai)
+  const headingAccuracyRef = useRef(25) // incertitude du cap (degrés) -> largeur du cône
+  const lastCompassAtRef = useRef(0)
+  const hasAbsoluteEventRef = useRef(false)
+  const hasHeadingRef = useRef(false)
   const sensorsAttachedRef = useRef(false)
   const mountedRef = useRef(true)
 
-  const ensurePredictor = useCallback((initialPos = CAMPUS_ANCHOR_SVG) => {
-    if (!predictorRef.current) {
-      predictorRef.current = createPositionPredictor(initialPos)
-    }
-    return predictorRef.current
+  const markHeadingAvailable = useCallback(() => {
+    if (hasHeadingRef.current) return
+    hasHeadingRef.current = true
+    setHasHeading(true)
   }, [])
 
-  // Applique une coordonnée GPS (watchPosition ou getCurrentPosition)
+  // Une mesure GPS (watchPosition ou getCurrentPosition)
   const handleGeoPosition = useCallback(
-    (geoPos, { forceSnap = false } = {}) => {
+    (geoPos) => {
       if (!mountedRef.current || !geoPos?.coords) return null
       const { latitude, longitude, accuracy, speed, heading: gpsHeading } = geoPos.coords
       const { point, isOffCampus } = projectGpsToMap(latitude, longitude, offCampusOriginRef)
 
-      const isFirstFix = !predictorRef.current
-      const predictor = ensurePredictor(point)
-      const snap = predictor.applyGpsFix(point, {
-        timestamp: geoPos.timestamp || Date.now(),
-        speedMps: typeof speed === 'number' && speed >= 0 ? speed : undefined,
-        forceSnap: forceSnap || isFirstFix,
-      })
+      if (!filterRef.current) filterRef.current = createLocationFilter()
+      const filter = filterRef.current
+      const accepted = filter.update(point, accuracy, geoPos.timestamp || Date.now(), speed)
+      if (!accepted) {
+        return { position: filter.estimateSvg(), heading: headingTargetRef.current }
+      }
+      lastFixAtRef.current = Date.now()
 
-      // Si aucun capteur gyroscope n'a encore répondu mais que le GPS fournit un cap de déplacement
+      // Sans boussole (ou boussole muette), on utilise la direction de déplacement du GPS
       if (
-        headingRef.current == null &&
-        typeof gpsHeading === 'number' &&
         Number.isFinite(gpsHeading) &&
         gpsHeading >= 0 &&
-        (typeof speed !== 'number' || speed > 0.4)
+        Number.isFinite(speed) &&
+        speed > 0.8 &&
+        Date.now() - lastCompassAtRef.current > COMPASS_SILENCE_MS
       ) {
-        headingRef.current = normalizeAngle360(gpsHeading)
-        setHeading(headingRef.current)
+        headingTargetRef.current = normalizeAngle360(gpsHeading) // déjà par rapport au Nord vrai
+        headingAccuracyRef.current = 30
+        markHeadingAvailable()
       }
 
-      const clampedAccMeters = Math.max(4, Math.min(45, Number.isFinite(accuracy) ? accuracy : 12))
-      setAccuracySvg(clampedAccMeters * SVG_UNITS_PER_METER)
-      setActualPosition(snap.actual)
-      setPosition(snap.displayed)
-      setIsCorrecting(snap.isCorrecting)
+      const estimate = filter.estimateSvg()
+      setPosition(estimate)
+      setAccuracySvg(filter.accuracyMeters() * SVG_UNITS_PER_METER)
       setStatus(isOffCampus ? 'anchored' : 'live')
-
-      return {
-        position: snap.displayed,
-        actualPosition: snap.actual,
-        heading: headingRef.current,
-      }
+      return { position: estimate, heading: headingTargetRef.current }
     },
-    [ensurePredictor],
+    [markHeadingAvailable],
   )
 
-  // Attache les écouteurs gyroscope / boussole et accéléromètre
+  // Boussole (orientation absolue du téléphone)
   const attachSensorListeners = useCallback(() => {
     if (typeof window === 'undefined' || sensorsAttachedRef.current) return () => {}
 
     const onOrientation = (event) => {
-      // Préfère l'orientation absolue (Nord magnétique/vrai) quand disponible
-      if (event.type === 'deviceorientationabsolute' || event.absolute === true) {
-        hasAbsoluteHeadingRef.current = true
-      } else if (hasAbsoluteHeadingRef.current && typeof event.webkitCompassHeading !== 'number') {
-        return
-      }
+      const isIosCompass =
+        typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)
+      const isAbsolute = event.type === 'deviceorientationabsolute' || event.absolute === true
+      // Une orientation « relative » n'est pas liée au Nord : inutilisable pour une boussole
+      if (!isIosCompass && !isAbsolute) return
+      if (event.type === 'deviceorientationabsolute') hasAbsoluteEventRef.current = true
+      else if (hasAbsoluteEventRef.current && !isIosCompass) return // évite les doublons Android
 
-      const raw = extractCompassHeading(event)
-      if (raw == null) return
-
-      if (headingRef.current == null) {
-        headingRef.current = raw
-        setHeading(raw)
-        return
-      }
-
-      const delta = Math.abs(shortestAngleDelta(headingRef.current, raw))
-      if (delta < 0.35) return
-      const smoothed = normalizeAngle360(lerpAngle(headingRef.current, raw, 0.28))
-      headingRef.current = smoothed
-      setHeading(smoothed)
-    }
-
-    const onMotion = (event) => {
-      const now = Date.now()
-      let mag = 0
-      const lin = event.acceleration
-      if (
-        lin &&
-        typeof lin.x === 'number' &&
-        typeof lin.y === 'number' &&
-        typeof lin.z === 'number'
-      ) {
-        mag = Math.hypot(lin.x, lin.y, lin.z)
-      } else if (event.accelerationIncludingGravity) {
-        const g = event.accelerationIncludingGravity
-        if (typeof g.x === 'number' && typeof g.y === 'number' && typeof g.z === 'number') {
-          const prev = lastGravityRef.current
-          // Filtre passe-bas pour isoler la gravité et extraire l'accélération linéaire
-          const gx = prev.x * 0.8 + g.x * 0.2
-          const gy = prev.y * 0.8 + g.y * 0.2
-          const gz = prev.z * 0.8 + g.z * 0.2
-          lastGravityRef.current = { x: gx, y: gy, z: gz }
-          mag = Math.hypot(g.x - gx, g.y - gy, g.z - gz)
-        }
-      }
-
-      // Détection simple de cadence de marche (accélération linéaire typique 0.7..5.5 m/s²)
-      if (mag > 0.7 && mag < 6.5) {
-        const estimatedWalkMps = Math.min(2.4, Math.max(0.85, 0.75 + mag * 0.32))
-        motionSpeedRef.current = motionSpeedRef.current * 0.4 + estimatedWalkMps * 0.6
-        lastMotionStepAtRef.current = now
-      } else if (now - lastMotionStepAtRef.current > 650) {
-        motionSpeedRef.current *= 0.7
-        if (motionSpeedRef.current < 0.15) motionSpeedRef.current = 0
-      }
+      const magnetic = extractMagneticHeading(event)
+      if (magnetic == null) return
+      headingTargetRef.current = magneticToTrueHeading(magnetic)
+      lastCompassAtRef.current = Date.now()
+      // iOS donne la précision de la boussole : cône plus large si elle est mal calibrée
+      const iosAccuracy = event.webkitCompassAccuracy
+      headingAccuracyRef.current =
+        Number.isFinite(iosAccuracy) && iosAccuracy >= 0
+          ? Math.round(Math.min(60, Math.max(12, iosAccuracy)))
+          : 25
+      markHeadingAvailable()
     }
 
     window.addEventListener('deviceorientationabsolute', onOrientation, true)
     window.addEventListener('deviceorientation', onOrientation, true)
-    window.addEventListener('devicemotion', onMotion, true)
     sensorsAttachedRef.current = true
 
     return () => {
       window.removeEventListener('deviceorientationabsolute', onOrientation, true)
       window.removeEventListener('deviceorientation', onOrientation, true)
-      window.removeEventListener('devicemotion', onMotion, true)
       sensorsAttachedRef.current = false
     }
-  }, [])
+  }, [markHeadingAvailable])
 
-  // Demande explicite des permissions iOS (doit être appelée sur un clic/tap utilisateur)
+  // Permission iOS pour la boussole (doit être appelée sur un tap de l'utilisateur)
   const requestSensorPermissions = useCallback(async () => {
     if (typeof window === 'undefined') return false
     try {
       if (typeof window.DeviceOrientationEvent?.requestPermission === 'function') {
         const res = await window.DeviceOrientationEvent.requestPermission()
-        if (res === 'granted') {
-          setNeedsCompassPermission(false)
-          if (typeof window.DeviceMotionEvent?.requestPermission === 'function') {
-            try {
-              await window.DeviceMotionEvent.requestPermission()
-            } catch {
-              // Accéléromètre optionnel : la boussole suffit
-            }
-          }
-          attachSensorListeners()
-          return true
-        }
-        return false
+        if (res !== 'granted') return false
       }
       setNeedsCompassPermission(false)
       attachSensorListeners()
@@ -224,179 +179,134 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     }
   }, [attachSensorListeners])
 
-  // Action du bouton "Ma position" : demande les capteurs iOS si requis + force une mesure GPS fraîche
+  // Bouton « Ma position » : permission boussole (iOS) + mesure GPS fraîche
   const refreshLocation = useCallback(async () => {
     if (!enabled) return null
-
-    if (requiresIosSensorPermission()) {
-      await requestSensorPermissions()
-    } else if (!sensorsAttachedRef.current) {
-      attachSensorListeners()
-    }
+    if (requiresIosSensorPermission()) await requestSensorPermissions()
+    else if (!sensorsAttachedRef.current) attachSensorListeners()
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      const predictor = ensurePredictor(CAMPUS_ANCHOR_SVG)
-      const snap = predictor.getSnapshot()
-      setPosition(snap.displayed)
-      setActualPosition(snap.actual)
-      setStatus('fallback')
-      return {
-        position: snap.displayed,
-        actualPosition: snap.actual,
-        heading: headingRef.current,
-      }
+      setStatus('unavailable')
+      return null
     }
-
+    const fallback = () => {
+      const estimate = filterRef.current?.estimateSvg() || null
+      return estimate ? { position: estimate, heading: headingTargetRef.current } : null
+    }
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
-        (geoPos) => {
-          const result = handleGeoPosition(geoPos, { forceSnap: true })
-          resolve(result)
+        (geoPos) => resolve(handleGeoPosition(geoPos) || fallback()),
+        (err) => {
+          if (err?.code === 1) setStatus('denied')
+          resolve(fallback())
         },
-        () => {
-          const predictor = ensurePredictor(CAMPUS_ANCHOR_SVG)
-          const snap = predictor.getSnapshot()
-          setPosition(snap.displayed)
-          setActualPosition(snap.actual)
-          setStatus((prev) => (prev === 'idle' || prev === 'locating' ? 'fallback' : prev))
-          resolve({
-            position: snap.displayed,
-            actualPosition: snap.actual,
-            heading: headingRef.current,
-          })
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 0,
-          timeout: 8000,
-        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 },
       )
     })
-  }, [enabled, requestSensorPermissions, attachSensorListeners, ensurePredictor, handleGeoPosition])
+  }, [enabled, requestSensorPermissions, attachSensorListeners, handleGeoPosition])
 
-  // Effet principal : révèle la position après connexion, écoute GPS + capteurs + prédiction continue
+  // Effet principal : écoute GPS + boussole + animation du point
   useEffect(() => {
     mountedRef.current = true
     if (!enabled) {
-      predictorRef.current = null
+      filterRef.current = null
       offCampusOriginRef.current = null
-      headingRef.current = null
-      hasAbsoluteHeadingRef.current = false
-      motionSpeedRef.current = 0
+      headingTargetRef.current = null
+      hasAbsoluteEventRef.current = false
+      store.set(null)
+      setPosition(null)
+      setStatus('idle')
       return undefined
     }
 
-    // Attache les capteurs immédiatement si aucune permission iOS explicite n'est requise
+    setStatus((prev) => (prev === 'idle' ? 'locating' : prev))
     let detachSensors = () => {}
-    if (!requiresIosSensorPermission()) {
-      detachSensors = attachSensorListeners()
-    }
-
-    // Fallback doux : révèle la position sur le campus si le GPS tarde ou est indisponible
-    const fallbackTimer = window.setTimeout(() => {
-      if (!mountedRef.current || predictorRef.current) return
-      const predictor = ensurePredictor(CAMPUS_ANCHOR_SVG)
-      const snap = predictor.getSnapshot()
-      setPosition(snap.displayed)
-      setActualPosition(snap.actual)
-      setStatus('fallback')
-    }, 1500)
+    if (!requiresIosSensorPermission()) detachSensors = attachSensorListeners()
 
     let watchId = null
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (geoPos) => handleGeoPosition(geoPos, { forceSnap: true }),
-        () => {
-          if (!mountedRef.current || predictorRef.current) return
-          const predictor = ensurePredictor(CAMPUS_ANCHOR_SVG)
-          const snap = predictor.getSnapshot()
-          setPosition(snap.displayed)
-          setActualPosition(snap.actual)
-          setStatus('fallback')
-        },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
-      )
-
-      watchId = navigator.geolocation.watchPosition(
-        (geoPos) => handleGeoPosition(geoPos, { forceSnap: false }),
-        () => {},
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 12000 },
-      )
+      const onError = (err) => {
+        if (!mountedRef.current) return
+        if (err?.code === 1) setStatus('denied')
+      }
+      // Première position rapide (une mesure récente en cache est acceptée), puis suivi continu
+      navigator.geolocation.getCurrentPosition(handleGeoPosition, onError, {
+        enableHighAccuracy: true,
+        maximumAge: 10000,
+        timeout: 10000,
+      })
+      watchId = navigator.geolocation.watchPosition(handleGeoPosition, onError, {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 20000,
+      })
+    } else {
+      setStatus('unavailable')
     }
 
-    // Boucle de prédiction de mouvement (dead reckoning) + correction animée (snap-back)
+    // Animation : le point affiché glisse vers la position estimée, le cône vers le cap mesuré
     let rafId = null
     let lastTick = performance.now()
-    let lastEmit = 0
+    let displayed = null
+    let displayedHeading = null
 
     const tick = (now) => {
-      const dtSec = (now - lastTick) / 1000
+      const dt = Math.min((now - lastTick) / 1000, 0.1)
       lastTick = now
+      const filter = filterRef.current
 
-      const predictor = predictorRef.current
-      if (predictor) {
-        const nowEpoch = Date.now()
-        // Décroissance si l'accéléromètre n'a détecté aucun pas récent
-        if (nowEpoch - lastMotionStepAtRef.current > 700 && motionSpeedRef.current > 0) {
-          motionSpeedRef.current *= Math.pow(0.25, Math.min(0.25, dtSec))
-          if (motionSpeedRef.current < 0.12) motionSpeedRef.current = 0
-        }
-
-        const prevSnap = predictor.getSnapshot()
-        const needsStep =
-          prevSnap.isCorrecting ||
-          prevSnap.speedMps >= 0.25 ||
-          motionSpeedRef.current >= 0.25
-
-        if (needsStep) {
-          const nextSnap = predictor.step(dtSec, {
-            now: nowEpoch,
-            headingDeg: headingRef.current,
-            motionSpeedMps: motionSpeedRef.current,
-          })
-
-          // Limite les re-rendus React à ~30 fps pendant le mouvement pour préserver la fluidité
-          if (now - lastEmit >= 32 || prevSnap.isCorrecting !== nextSnap.isCorrecting) {
-            const moved = Math.hypot(
-              nextSnap.displayed.x - prevSnap.displayed.x,
-              nextSnap.displayed.y - prevSnap.displayed.y,
-            )
-            if (moved > 0.04 || prevSnap.isCorrecting !== nextSnap.isCorrecting) {
-              setPosition(nextSnap.displayed)
-              setIsCorrecting(nextSnap.isCorrecting)
-              lastEmit = now
-            }
+      if (filter?.hasFix()) {
+        const target = filter.predictSvg(Date.now())
+        if (!displayed || Math.hypot(target.x - displayed.x, target.y - displayed.y) > TELEPORT_DISTANCE_SVG) {
+          displayed = { ...target }
+        } else {
+          const a = 1 - Math.exp(-dt * POSITION_SMOOTHING)
+          displayed = {
+            x: displayed.x + (target.x - displayed.x) * a,
+            y: displayed.y + (target.y - displayed.y) * a,
           }
         }
+
+        const headingTarget = headingTargetRef.current
+        if (headingTarget != null) {
+          displayedHeading =
+            displayedHeading == null
+              ? headingTarget
+              : normalizeAngle360(
+                  lerpAngle(displayedHeading, headingTarget, 1 - Math.exp(-dt * HEADING_SMOOTHING)),
+                )
+        }
+
+        store.set({
+          x: displayed.x,
+          y: displayed.y,
+          heading: displayedHeading,
+          headingAccuracy: headingAccuracyRef.current,
+          accuracy: filter.accuracyMeters() * SVG_UNITS_PER_METER,
+          stale: Date.now() - lastFixAtRef.current > STALE_AFTER_MS,
+        })
       }
 
       rafId = window.requestAnimationFrame(tick)
     }
-
     rafId = window.requestAnimationFrame(tick)
 
     return () => {
       mountedRef.current = false
-      window.clearTimeout(fallbackTimer)
-      if (watchId != null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchId)
-      }
-      if (rafId != null) {
-        window.cancelAnimationFrame(rafId)
-      }
+      if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId)
+      if (rafId != null) window.cancelAnimationFrame(rafId)
       detachSensors()
     }
-  }, [enabled, attachSensorListeners, ensurePredictor, handleGeoPosition])
+  }, [enabled, attachSensorListeners, handleGeoPosition, store])
 
   return {
     visible: Boolean(enabled && position),
-    position: enabled ? position : null,
-    actualPosition: enabled ? actualPosition : null,
-    heading: enabled ? heading : null,
+    position: enabled ? position : null, // position filtrée, mise à jour à chaque mesure GPS
     accuracySvg,
-    isCorrecting: enabled ? isCorrecting : false,
-    status: enabled ? (position ? status : 'locating') : 'idle',
+    hasHeading: enabled && hasHeading,
+    status: enabled ? (position ? status : status === 'denied' ? 'denied' : 'locating') : 'idle',
     needsCompassPermission,
+    store, // position et cap animés (abonnement), pour la carte
     refreshLocation,
     requestSensorPermissions,
   }
