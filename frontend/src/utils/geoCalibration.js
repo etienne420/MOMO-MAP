@@ -16,11 +16,10 @@ export const MAP_ROTATION_FROM_NORTH_DEG = -21.4
 // Rotation caméra à appliquer pour orienter la carte avec le Nord vrai exactement vers le haut.
 export const CAMERA_TRUE_NORTH_ROTATION_DEG = -MAP_ROTATION_FROM_NORTH_DEG
 
-// Point d'ancrage : centre géométrique du bâtiment principal du Collège Montmorency
-// (475 boul. de l'Avenir, Laval, QC).
-export const CAMPUS_ANCHOR_LAT = 45.55978
-export const CAMPUS_ANCHOR_LNG = -73.71925
-export const CAMPUS_ANCHOR_SVG = Object.freeze({ x: 2790.09, y: 2257.96 })
+// Point d'ancrage calibré sur le local B-3369 (45°33'35.3"N 73°43'05.7"W).
+export const CAMPUS_ANCHOR_LAT = 45.559805555555556
+export const CAMPUS_ANCHOR_LNG = -73.71825
+export const CAMPUS_ANCHOR_SVG = Object.freeze({ x: 2532.49, y: 2227.86 })
 
 // Échelle vérifiée entre MAP-FINAL.svg et le terrain réel :
 // largeur du collège (~1450 u / ~263 m) et longueur du terrain synthétique (~880 u / ~160 m) -> 5.5 u/m.
