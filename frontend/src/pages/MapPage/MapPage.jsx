@@ -66,18 +66,23 @@ export default function MapPage() {
   const [isMapReady, setIsMapReady] = useState(false)
   const [showLoader, setShowLoader] = useState(true)
 
-  // Masque la carte pendant le premier rendu lourd du SVG puis fond en douceur
+  // Transition d'entrée/sortie fluide pendant le premier rendu du SVG
   useEffect(() => {
+    const MIN_TRANSITION_MS = 950
+    const EXIT_DURATION_MS = 540
+    const startAt = performance.now()
     let raf1 = 0
     let raf2 = 0
     let readyTimer = 0
     let unmountTimer = 0
     raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {
+        const elapsed = performance.now() - startAt
+        const remaining = Math.max(0, MIN_TRANSITION_MS - elapsed)
         readyTimer = window.setTimeout(() => {
           setIsMapReady(true)
-          unmountTimer = window.setTimeout(() => setShowLoader(false), 300)
-        }, 180)
+          unmountTimer = window.setTimeout(() => setShowLoader(false), EXIT_DURATION_MS)
+        }, remaining)
       })
     })
     return () => {
@@ -480,9 +485,30 @@ export default function MapPage() {
           role="status"
           aria-live="polite"
         >
-          <img className="map-page-loader__icon" src="/app-icon.png" alt="MOMO-MAP" />
-          <div className="map-page-loader__spinner" aria-hidden="true" />
-          <p className="map-page-loader__text">Chargement de la carte…</p>
+          <svg
+            className="map-page-loader__route"
+            viewBox="0 0 1200 220"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              className="map-page-loader__route-track"
+              d="M -40 165 C 180 215, 290 35, 510 115 C 720 190, 860 30, 1240 110"
+              fill="none"
+            />
+            <path
+              className="map-page-loader__route-dash"
+              d="M -40 165 C 180 215, 290 35, 510 115 C 720 190, 860 30, 1240 110"
+              fill="none"
+            />
+          </svg>
+          <div className="map-page-loader__center">
+            <img
+              className="map-page-loader__m-logo"
+              src="/momo-m-logo.png"
+              alt="MOMO-MAP"
+            />
+          </div>
         </div>
       )}
 
