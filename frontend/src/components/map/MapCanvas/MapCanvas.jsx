@@ -557,6 +557,10 @@ export default function MapCanvas({
   showRoomNames = true,
   showPins = true,
   showCorridorPath = true,
+  // 'always' : numéros de locaux toujours visibles ; 'zoom' : seulement au zoom rapproché
+  roomNumberMode = 'zoom',
+  // Toilettes mises en avant : 'any' | 'm' | 'f'
+  toiletPreference = 'any',
   roomOverrides = null,
   pinOverrides = null,
   route = null,
@@ -1243,10 +1247,11 @@ export default function MapCanvas({
 
   // Filter rooms that should display their vector name based on zoom level, screen size, hover, or focus
   const visibleRoomLabels = useMemo(() => {
-    if (!isRoomsVisible || !showRoomNames) return []
+    if (!isRoomsVisible || !showRoomNames || roomNumberMode === 'never') return []
 
     const pad = 120
     const { minX, minY, maxX, maxY, centerX, centerY } = visibleWorldBounds
+    const showAllRoomNumbers = roomNumberMode === 'always'
 
     return momoRoomsData.rooms.filter((room) => {
       if (room.type === 'wall' || !room.id) return false
@@ -1270,6 +1275,13 @@ export default function MapCanvas({
       // Calculate how large this room is on screen (in pixels)
       const screenWidthPx = room.width * zoom
       const screenHeightPx = room.height * zoom
+
+      // Réglage « Toujours visibles » : dès que les locaux sont affichés, on montre
+      // les numéros de tous les locaux visibles (avec un minimum lisible à l'écran).
+      if (showAllRoomNumbers) {
+        const k = isLowPower ? 1.2 : 1
+        return screenWidthPx >= 12 * k && screenHeightPx >= 7 * k
+      }
 
       // Distance from viewport center in screen pixels
       const distFromCenterPx = Math.hypot(
@@ -1305,6 +1317,7 @@ export default function MapCanvas({
     isRoomsVisible,
     showRoomNames,
     roomOverrides,
+    roomNumberMode,
     isRoomNamesGlobalZoom,
     relativeZoom,
     visibleWorldBounds,
@@ -2198,7 +2211,13 @@ export default function MapCanvas({
     [],
   )
 
-  const amenityFilterClass = activeAmenityId ? `amenity-filter-${activeAmenityId}` : ''
+  const amenityFilterClass = activeAmenityId
+    ? `amenity-filter-${activeAmenityId}${
+        activeAmenityId === 'toilettes' && toiletPreference !== 'any'
+          ? ` toilet-filter-${toiletPreference}`
+          : ''
+      }`
+    : ''
   const svgTransform =
     Math.abs(rotation) > 0.001
       ? `translate3d(${pan.x}px, ${pan.y}px, 0) rotate(${rotation}deg) scale(${zoom})`

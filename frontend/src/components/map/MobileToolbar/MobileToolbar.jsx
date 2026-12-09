@@ -94,7 +94,7 @@ export default function MobileToolbar({
         >
           {followMode === 'compass' ? <CompassIcon /> : followMode === 'follow' ? <FollowIcon /> : <LocateIcon />}
         </button>
-        <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onOpenSettings} aria-label="Paramètres" title="Paramètres">
+        <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onOpenSettings} aria-label="Préférences" title="Préférences">
           <GearIcon />
         </button>
       </div>
