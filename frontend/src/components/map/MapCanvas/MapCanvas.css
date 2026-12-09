@@ -13,6 +13,8 @@
   overscroll-behavior: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  contain: layout size style;
+  isolation: isolate;
 }
 
 .map-canvas-container.is-dragging {
@@ -26,6 +28,7 @@
   display: block;
   overflow: visible;
   transform-origin: 0 0;
+  contain: layout style;
 }
 
 /* Camera transform is a CSS transform on .map-canvas-svg, updated via requestAnimationFrame.
@@ -34,6 +37,14 @@
 .map-canvas-svg.is-moving {
   will-change: transform;
   pointer-events: none;
+  backface-visibility: hidden;
+}
+
+/* Désactive le hit-testing et les transitions des 200+ locaux pendant le déplacement */
+.map-canvas-container.is-dragging .momo-layer--rooms [data-name],
+.map-canvas-svg.is-moving [data-name] {
+  transition: none !important;
+  pointer-events: none !important;
 }
 
 /* Sur mobile/tactile (iOS WebKit), un flou plus léger garde l'effet verre dépoli
@@ -247,10 +258,17 @@
 /* Calque de l'itinéraire : SVG séparé posé sur la carte, avec la même caméra */
 .map-canvas-route-svg {
   pointer-events: none;
+  contain: layout style;
 }
 
-/* Tirets en pause pendant que la caméra bouge : une animation de moins à dessiner par image */
-.map-canvas-route-svg.is-moving .momo-route-flow {
+.map-canvas-route-svg.is-moving {
+  shape-rendering: optimizeSpeed;
+}
+
+/* Masque les tirets animés (CPU repaint) pendant le déplacement/zoom pour garder 60fps */
+.map-canvas-route-svg.is-moving .momo-route-flow,
+.map-canvas-container.is-dragging .momo-route-flow {
+  display: none;
   animation-play-state: paused;
 }
 
@@ -265,7 +283,7 @@
   stroke-dasharray: 3 7;
   opacity: 0;
   animation:
-    momo-route-flow 0.7s linear infinite,
+    momo-route-flow 1.4s linear infinite,
     momo-route-fade-in 0.4s ease-out 2s forwards;
 }
 
