@@ -172,3 +172,9 @@
 .route-card__clear-btn:hover {
   color: var(--color-text-title, #18181b);
 }
+
+/* Le panneau de suggestions doit passer au-dessus des cartes placées sous l'itinéraire */
+.route-card {
+  position: relative;
+  z-index: 5;
+}

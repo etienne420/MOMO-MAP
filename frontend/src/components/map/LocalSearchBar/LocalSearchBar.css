@@ -1,0 +1,146 @@
+/* Champ de local avec suggestions (départ, destination, recherche) */
+.local-search {
+  position: relative;
+  width: 100%;
+}
+
+.local-search__field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+/* --- Panneau de suggestions : il « morphe » (hauteur, arrondi, ombre) au lieu de sauter --- */
+.local-search__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  overflow: hidden;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--color-surface-float, rgba(255, 255, 255, 0.97));
+  border: 1px solid var(--color-border-soft, #e5e7eb);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow:
+    0 14px 32px -10px rgba(15, 23, 42, 0.22),
+    0 4px 10px -4px rgba(15, 23, 42, 0.08);
+  transform-origin: top center;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transition:
+    height 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 340ms ease;
+}
+
+.local-search__panel.is-open {
+  opacity: 1;
+  transform: none;
+  border-radius: 14px;
+}
+
+.local-search__panel.is-closing {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  box-shadow: 0 2px 6px -4px rgba(15, 23, 42, 0.1);
+  transition-duration: 220ms, 160ms, 220ms, 220ms, 220ms;
+  pointer-events: none;
+}
+
+.local-search__inner {
+  padding: 4px;
+}
+
+.local-search__list {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Surlignage qui glisse d'une suggestion à l'autre */
+.local-search__highlight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-primary, #1e6b37) 11%, transparent);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.local-search__option {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  animation: local-search-item-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+
+.local-search__option-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-title, #0f172a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.local-search__option-sub {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--color-text-muted, #64748b);
+}
+
+.local-search__option.is-active .local-search__option-label {
+  color: var(--color-primary-ink, #1e6b37);
+}
+
+.local-search__empty {
+  margin: 0;
+  padding: 9px 10px;
+  font-size: 12.5px;
+  color: var(--color-text-muted, #64748b);
+  animation: local-search-item-in 240ms ease both;
+}
+
+@keyframes local-search-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local-search__panel,
+  .local-search__highlight {
+    transition: none;
+  }
+  .local-search__option,
+  .local-search__empty {
+    animation: none;
+  }
+}
