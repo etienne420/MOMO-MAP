@@ -173,10 +173,10 @@ export function clearAuthSession() {
   window.sessionStorage.removeItem(SESSION_TOKEN_KEY)
 }
 
-async function authedRequest(path, { method = "GET", body } = {}) {
+async function authedRequest(path, { method = 'GET', body } = {}) {
   const token = getAuthToken()
   if (!token) {
-    throw new Error("Session expirée. Veuillez vous reconnecter.")
+    throw new Error('Session expirée. Veuillez vous reconnecter.')
   }
 
   let response
@@ -184,14 +184,14 @@ async function authedRequest(path, { method = "GET", body } = {}) {
     response = await fetch(getApiUrl(path), {
       method,
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch (error) {
     if (error instanceof TypeError) {
-      throw new Error("Impossible de joindre le serveur.")
+      throw new Error('Impossible de joindre le serveur.')
     }
     throw error
   }
@@ -216,26 +216,26 @@ async function authedRequest(path, { method = "GET", body } = {}) {
 }
 
 export function fetchShopCatalog() {
-  return authedRequest("/api/users/shop/catalog")
+  return authedRequest('/api/users/shop/catalog')
 }
 
 export function purchaseItem(uid, kind, itemId) {
   return authedRequest(`/api/users/${uid}/shop/purchase`, {
-    method: "POST",
+    method: 'POST',
     body: { kind, itemId },
   })
 }
 
 export function equipItem(uid, kind, itemId) {
   return authedRequest(`/api/users/${uid}/shop/equip`, {
-    method: "PATCH",
+    method: 'PATCH',
     body: { kind, itemId },
   })
 }
 
 export function updateUserSettings(uid, settings) {
   return authedRequest(`/api/users/${uid}/settings`, {
-    method: "PATCH",
+    method: 'PATCH',
     body: { settings },
   })
 }
@@ -299,6 +299,43 @@ export function setDevViewSettings(partial) {
     // ignore storage errors
   }
   return next
+}
+
+// Fusionne les réglages du mode développeur reçus du serveur (profil utilisateur)
+// avec le cache local, persiste le résultat et le retourne normalisé.
+// Utilisé par MapPage et SettingsPage pour éviter de dupliquer la logique de fusion.
+export function resolveDevSettings(serverSettings, isAdmin) {
+  const cachedView = getDevViewSettings()
+  if (!isAdmin) {
+    return {
+      devMode: false,
+      devViewPath: false,
+      devViewDoors: false,
+      devViewNames: true,
+    }
+  }
+
+  const devMode =
+    typeof serverSettings?.devMode === 'boolean'
+      ? serverSettings.devMode
+      : getDevModeSetting()
+  const nextView = {
+    devViewPath:
+      typeof serverSettings?.devViewPath === 'boolean'
+        ? serverSettings.devViewPath
+        : cachedView.devViewPath,
+    devViewDoors:
+      typeof serverSettings?.devViewDoors === 'boolean'
+        ? serverSettings.devViewDoors
+        : cachedView.devViewDoors,
+    devViewNames:
+      typeof serverSettings?.devViewNames === 'boolean'
+        ? serverSettings.devViewNames
+        : cachedView.devViewNames,
+  }
+  setDevModeSetting(devMode)
+  setDevViewSettings(nextView)
+  return { devMode, ...nextView }
 }
 
 export function getCurrentUserId() {

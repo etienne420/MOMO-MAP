@@ -1,17 +1,8 @@
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import { assertJwtSecret } from "../utils/auth.js";
 
 const VALID_ROLES = new Set(["user", "admin"]);
-
-function assertJwtSecret(secret) {
-  if (typeof secret !== "string" || secret.length < 32) {
-    const error = new Error(
-      "JWT_SECRET doit être configuré avec au moins 32 caractères.",
-    );
-    error.code = 500;
-    throw error;
-  }
-}
 
 export function authenticateToken({ jwtSecret = process.env.JWT_SECRET } = {}) {
   return (req, res, next) => {

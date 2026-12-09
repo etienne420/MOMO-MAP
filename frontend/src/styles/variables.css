@@ -1,10 +1,17 @@
 :root {
+  /* Les contrôles natifs (champs, cases, barres de défilement) suivent l'interface,
+     pas le mode sombre/clair du navigateur. utils/theme.js pose la valeur explicite. */
+  color-scheme: light;
+
   /* Colors */
   --color-primary: #1e6b37;
   --color-primary-hover: #17562c;
   --color-primary-active: #124322;
   --color-primary-light: #e8f5ec;
   --color-primary-ring: rgba(30, 107, 55, 0.15);
+  /* Variante lisible de la couleur principale pour le texte/les icônes (posée par
+     utils/theme.js selon la luminosité du thème et le mode clair/sombre). */
+  --color-primary-ink: #1e6b37;
 
   --color-accent-blue: #2563eb;
   --color-accent-blue-light: #3b82f6;
@@ -35,13 +42,14 @@
   --color-border-soft: #e5e7eb;
   --color-divider: #f1f5f9;
 
-  /* Surfaces verre dépoli (liquid glass) */
-  --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.48) 100%);
-  --glass-sheet-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.72) 100%);
-  --glass-border: rgba(255, 255, 255, 0.8);
-  --glass-inset: rgba(255, 255, 255, 0.92);
-  --glass-input-bg: rgba(255, 255, 255, 0.76);
-  --glass-hover-bg: rgba(255, 255, 255, 0.88);
+  /* Surfaces vitrées des panneaux posés sur la carte (basculent avec le mode sombre) */
+  --color-glass-strong: rgba(255, 255, 255, 0.76);
+  --color-glass-soft: rgba(255, 255, 255, 0.48);
+  --color-glass-solid: rgba(255, 255, 255, 0.82);
+  --color-glass-border: rgba(255, 255, 255, 0.8);
+  --color-glass-inset: rgba(255, 255, 255, 0.92);
+  --color-glass-hover-strong: rgba(255, 255, 255, 0.88);
+  --color-glass-hover-soft: rgba(255, 255, 255, 0.62);
 
   --color-error: #ef4444;
   --color-error-bg: #fef2f2;
@@ -84,6 +92,8 @@
    Thème sombre (Darklight) : activé par utils/theme.js via data-theme-mode
    ========================================================================== */
 :root[data-theme-mode="dark"] {
+  color-scheme: dark;
+
   --color-bg-page: #12161f;
   --color-bg-input: #1b2130;
   --color-surface: #1a1f2b;
@@ -93,11 +103,18 @@
   --color-dark-btn: #2b3446;
   --color-dark-btn-hover: #3a465e;
 
+  --color-glass-strong: rgba(26, 31, 43, 0.88);
+  --color-glass-soft: rgba(26, 31, 43, 0.66);
+  --color-glass-solid: rgba(31, 38, 52, 0.92);
+  --color-glass-border: rgba(90, 100, 120, 0.5);
+  --color-glass-inset: rgba(255, 255, 255, 0.07);
+  --color-glass-hover-strong: rgba(35, 42, 58, 0.95);
+  --color-glass-hover-soft: rgba(35, 42, 58, 0.76);
+
   --color-text-title: #f1f5f9;
   --color-text-body: #cbd5e1;
   --color-text-muted: #94a3b8;
   --color-text-subtle: #64748b;
-  --color-on-primary: #0e1626;
 
   --color-border-input: #2f3849;
   --color-border-soft: #2f3849;
