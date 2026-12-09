@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // seed-shop.mjs
-// Remplit la boutique : 6 thèmes (20 jetons) et 14 avatars SVG (5 jetons).
+// Remplit la boutique : 9 thèmes (20 jetons) et 14 avatars SVG (5 jetons).
 //
 // Usage :
 //   cd backend
@@ -125,6 +125,42 @@ const THEME_SPECS = [
       outline: "#5a6478",
       green: "#3f9142",
       primary: "#6ea8fe",
+    },
+  },
+  {
+    nom: "Minuit",
+    mode: "dark",
+    colors: {
+      ground: "#101827",
+      blocks: "#1d2a3e",
+      roads: "#30425c",
+      outline: "#5b7392",
+      green: "#3f8f5a",
+      primary: "#7cb8ff",
+    },
+  },
+  {
+    nom: "Forêt nocturne",
+    mode: "dark",
+    colors: {
+      ground: "#0f1a14",
+      blocks: "#1b2c22",
+      roads: "#2d4638",
+      outline: "#5a7a66",
+      green: "#4f9d5d",
+      primary: "#7bd88f",
+    },
+  },
+  {
+    nom: "Améthyste",
+    mode: "dark",
+    colors: {
+      ground: "#191326",
+      blocks: "#29203b",
+      roads: "#3f3357",
+      outline: "#6f5e8f",
+      green: "#4f8f5a",
+      primary: "#c9a7ff",
     },
   },
 ];

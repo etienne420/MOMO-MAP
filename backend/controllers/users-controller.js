@@ -279,7 +279,7 @@ async function login(req, res, next) {
       (await User.findByIdAndUpdate(
         user._id,
         { $inc: { tokens: LOGIN_BONUS_TOKENS } },
-        { new: true },
+        { returnDocument: "after" },
       )) || user;
 
     const accessToken = createAccessToken(updatedUser, jwtSecret);
@@ -318,7 +318,7 @@ async function updateTheme(req, res, next) {
     const user = await User.findOneAndUpdate(
       filter,
       { $set: { themeActuel: themeId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!user) {
@@ -370,7 +370,7 @@ async function updateAvatar(req, res, next) {
     const user = await User.findOneAndUpdate(
       filter,
       { $set: { avatarActuel: avatarId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!user) {
@@ -449,7 +449,7 @@ async function purchaseItem(req, res, next) {
         $inc: { tokens: -item.prix },
         $addToSet: { [ownedField]: item._id },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!user) {
@@ -498,7 +498,7 @@ async function equipItem(req, res, next) {
     const user = await User.findOneAndUpdate(
       filter,
       { $set: { [equipField]: itemId === null ? null : itemId } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!user) {

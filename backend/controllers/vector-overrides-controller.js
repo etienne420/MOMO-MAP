@@ -88,7 +88,7 @@ export function createVectorOverridesController({
         updateOps,
         {
           upsert: true,
-          new: true,
+          returnDocument: "after",
           runValidators: true,
         },
       );
@@ -167,7 +167,7 @@ export function createVectorOverridesController({
             await VectorOverrideModel.findOneAndUpdate(
               op.updateOne.filter,
               op.updateOne.update,
-              { upsert: true, new: true, runValidators: true },
+              { upsert: true, returnDocument: "after", runValidators: true },
             );
           }
         }
