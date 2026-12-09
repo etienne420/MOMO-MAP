@@ -20,6 +20,7 @@ import {
   createLocationFilter,
   createLocationStore,
 } from '../utils/locationFilter'
+import { buildRouteGeometry, pointAtProgress, projectOntoRoute } from '../utils/routeSnap'
 
 // Sans nouvelle mesure depuis ce délai, le point devient gris (position périmée)
 const STALE_AFTER_MS = 25000
@@ -35,6 +36,20 @@ const MAX_FIX_AGE_MS = 15000
 // Sans mesure exploitable depuis ce délai alors qu'on ne reçoit que des positions approximatives,
 // on prévient l'utilisateur (« Position exacte » désactivée sur iPhone, intérieur, etc.)
 const APPROXIMATE_WARN_AFTER_MS = 8000
+
+// --- Accroche sur l'itinéraire (navigation façon Google Maps) ---
+// On s'accroche au tracé si l'on en est à moins de cette distance (bornée par la précision GPS)…
+const SNAP_ENTER_MIN_M = 10
+const SNAP_ENTER_MAX_M = 25
+// …et on le quitte au-delà de cette marge supplémentaire (hystérésis : pas de clignotement)
+const SNAP_EXIT_EXTRA_M = 12
+// Un recul plus petit que ça le long du tracé est du bruit GPS : ignoré (le point n'oscille pas)
+const SNAP_BACKTRACK_TOLERANCE_M = 8
+// Saut le long du tracé toléré sans pénalité lors de la projection (portions voisines du trajet)
+const SNAP_FREE_JUMP_M = 20
+// Vitesse de glissement le long du tracé et de la transition accroché/libre
+const SNAP_PROGRESS_SMOOTHING = 5
+const SNAP_BLEND_SMOOTHING = 4
 
 function getScreenOrientationAngle() {
   if (typeof window === 'undefined') return 0
@@ -66,7 +81,9 @@ function requiresIosSensorPermission() {
   )
 }
 
-export default function useUserLocationAndGyro({ enabled = false } = {}) {
+const createSnapState = () => ({ on: false, weight: 0, targetProgress: null, shownProgress: null })
+
+export default function useUserLocationAndGyro({ enabled = false, route = null } = {}) {
   // État React : seulement ce qui change rarement (une fois par mesure GPS au plus)
   const [position, setPosition] = useState(null) // position filtrée { x, y } (unités SVG)
   const [accuracySvg, setAccuracySvg] = useState(null)
@@ -92,6 +109,14 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
   const hasHeadingRef = useRef(false)
   const sensorsAttachedRef = useRef(false)
   const mountedRef = useRef(true)
+  const routeGeomRef = useRef(null) // itinéraire actif (géométrie pré-calculée) ou null
+  const snapRef = useRef(createSnapState())
+
+  // Itinéraire sélectionné : le point de localisation s'y accroche (voir l'animation plus bas)
+  useEffect(() => {
+    routeGeomRef.current = buildRouteGeometry(route?.points)
+    snapRef.current = createSnapState()
+  }, [route])
 
   const markHeadingAvailable = useCallback(() => {
     if (hasHeadingRef.current) return
@@ -309,6 +334,57 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
           }
         }
 
+        // Itinéraire actif : le point est projeté sur le tracé et glisse le long de celui-ci
+        let shown = displayed
+        let onRoute = false
+        const geom = routeGeomRef.current
+        if (geom) {
+          const snap = snapRef.current
+          const proj = projectOntoRoute(
+            geom,
+            target,
+            snap.targetProgress,
+            SNAP_FREE_JUMP_M * SVG_UNITS_PER_METER,
+          )
+          const distM = proj.dist / SVG_UNITS_PER_METER
+          const enterM = Math.max(SNAP_ENTER_MIN_M, Math.min(SNAP_ENTER_MAX_M, filter.accuracyMeters()))
+          snap.on = snap.on ? distM < enterM + SNAP_EXIT_EXTRA_M : distM < enterM
+
+          if (snap.on) {
+            let s = proj.progress
+            // Le bruit GPS ne fait pas reculer le point ; un vrai demi-tour, si
+            const back = snap.targetProgress == null ? 0 : snap.targetProgress - s
+            if (back > 0 && back < SNAP_BACKTRACK_TOLERANCE_M * SVG_UNITS_PER_METER) {
+              s = snap.targetProgress
+            }
+            snap.targetProgress = s
+            if (
+              snap.shownProgress == null ||
+              snap.weight < 0.05 ||
+              Math.abs(s - snap.shownProgress) > TELEPORT_DISTANCE_SVG
+            ) {
+              snap.shownProgress = s
+            } else {
+              snap.shownProgress +=
+                (s - snap.shownProgress) * (1 - Math.exp(-dt * SNAP_PROGRESS_SMOOTHING))
+            }
+          } else {
+            // Hors du tracé : on suit la projection pour se raccrocher en douceur ensuite
+            snap.targetProgress = proj.progress
+            snap.shownProgress = proj.progress
+          }
+
+          snap.weight += ((snap.on ? 1 : 0) - snap.weight) * (1 - Math.exp(-dt * SNAP_BLEND_SMOOTHING))
+          if (snap.weight > 0.001) {
+            const routePt = pointAtProgress(geom, snap.shownProgress)
+            shown = {
+              x: displayed.x + (routePt.x - displayed.x) * snap.weight,
+              y: displayed.y + (routePt.y - displayed.y) * snap.weight,
+            }
+          }
+          onRoute = snap.on
+        }
+
         const headingTarget = headingTargetRef.current
         if (headingTarget != null) {
           displayedHeading =
@@ -320,8 +396,9 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
         }
 
         store.set({
-          x: displayed.x,
-          y: displayed.y,
+          x: shown.x,
+          y: shown.y,
+          onRoute,
           heading: displayedHeading,
           headingAccuracy: headingAccuracyRef.current,
           accuracy: filter.accuracyMeters() * SVG_UNITS_PER_METER,

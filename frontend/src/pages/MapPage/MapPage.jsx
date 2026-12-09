@@ -95,7 +95,7 @@ export default function MapPage() {
   // Position GPS + gyroscope activés uniquement lorsque l'utilisateur clique sur le bouton de localisation (mobile uniquement)
   const [locationRequested, setLocationRequested] = useState(false)
   const [offCampusDismissed, setOffCampusDismissed] = useState(false)
-  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && locationRequested })
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && locationRequested, route })
   // Bouton « Ma position » à 3 états, comme Google Maps : 'off' -> 'follow' -> 'compass'
   const [followMode, setFollowMode] = useState('off')
 
