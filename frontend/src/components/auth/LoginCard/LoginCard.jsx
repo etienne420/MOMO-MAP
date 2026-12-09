@@ -7,7 +7,7 @@ export default function LoginCard({
   onModeChange,
   onLoginSuccess,
 }) {
-  const title = mode === 'signin' ? 'Sign in' : 'Create an account'
+  const title = mode === 'signin' ? 'Se connecter' : 'Créer un compte'
 
   return (
     <div className="login-card">

@@ -122,7 +122,7 @@ export default function LoginForm({
       )}
 
       <form onSubmit={handleSubmit} noValidate>
-        {/* ===================== SIGN UP MODE ===================== */}
+        {/* ===================== INSCRIPTION ===================== */}
         {mode === 'signup' && (
           <>
             <div className="modern-auth-form__fields">
@@ -130,7 +130,7 @@ export default function LoginForm({
                 id="signup-username"
                 name="username"
                 type="text"
-                label="Username"
+                label="Nom d'utilisateur"
                 placeholder="jdoe"
                 value={formData.username}
                 onChange={handleChange}
@@ -143,7 +143,7 @@ export default function LoginForm({
                 id="signup-email"
                 name="email"
                 type="text"
-                label="Email"
+                label="Adresse courriel"
                 placeholder="prenom.nom@cmontmorency.qc.ca"
                 value={formData.email}
                 onChange={handleChange}
@@ -156,7 +156,7 @@ export default function LoginForm({
                 id="signup-password"
                 name="password"
                 type={showPassword ? 'text' : 'password'}
-                label="Password"
+                label="Mot de passe"
                 placeholder="••••••••"
                 value={formData.password}
                 onChange={handleChange}
@@ -168,7 +168,7 @@ export default function LoginForm({
                     type="button"
                     className="modern-auth-form__toggle-pw"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                   >
                     {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                   </button>
@@ -183,31 +183,31 @@ export default function LoginForm({
               isLoading={isLoading}
               className="modern-auth-form__submit-btn"
             >
-              Sign up
+              S'inscrire
             </Button>
 
             <div className="modern-auth-form__footer">
               <span className="modern-auth-form__footer-text">
-                You have an account?{' '}
+                Vous avez déjà un compte ?{' '}
                 <button
                   type="button"
                   className="modern-auth-form__switch-link"
                   onClick={() => onModeChange('signin')}
                 >
-                  Sign in
+                  Se connecter
                 </button>
               </span>
             </div>
 
             <p className="auth-terms-notice">
-              By sign up, you're agreeing to our{' '}
-              <a href="#terms" onClick={(e) => e.preventDefault()}>Terms of Use</a>,{' '}
-              <a href="#privacy" onClick={(e) => e.preventDefault()}>Privacy Policy</a>
+              En vous inscrivant, vous acceptez nos{' '}
+              <a href="#terms" onClick={(e) => e.preventDefault()}>Conditions d'utilisation</a>,{' '}
+              <a href="#privacy" onClick={(e) => e.preventDefault()}>Politique de confidentialité</a>
             </p>
           </>
         )}
 
-        {/* ===================== SIGN IN MODE ===================== */}
+        {/* ===================== CONNEXION ===================== */}
         {mode === 'signin' && (
           <>
             <div className="modern-auth-form__fields">
@@ -215,7 +215,7 @@ export default function LoginForm({
                 id="signin-username"
                 name="username"
                 type="text"
-                label="Username"
+                label="Nom d'utilisateur"
                 placeholder="jdoe"
                 value={formData.username}
                 onChange={handleChange}
@@ -228,7 +228,7 @@ export default function LoginForm({
                 id="signin-password"
                 name="password"
                 type={showPassword ? 'text' : 'password'}
-                label="Password"
+                label="Mot de passe"
                 placeholder="••••••••"
                 value={formData.password}
                 onChange={handleChange}
@@ -240,7 +240,7 @@ export default function LoginForm({
                     type="button"
                     className="modern-auth-form__toggle-pw"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                   >
                     {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                   </button>
@@ -255,18 +255,18 @@ export default function LoginForm({
               isLoading={isLoading}
               className="modern-auth-form__submit-btn"
             >
-              Sign in
+              Se connecter
             </Button>
 
             <div className="modern-auth-form__footer">
               <span className="modern-auth-form__footer-text">
-                You don't have an account yet?{' '}
+                Vous n'avez pas encore de compte ?{' '}
                 <button
                   type="button"
                   className="modern-auth-form__switch-link"
                   onClick={() => onModeChange('signup')}
                 >
-                  Sign up
+                  S'inscrire
                 </button>
               </span>
             </div>
