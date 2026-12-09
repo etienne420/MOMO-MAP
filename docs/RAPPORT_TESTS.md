@@ -1,7 +1,7 @@
 # Rapport de Test — MOMO-MAP (v1.0)
 
 * **Date :** 09/12/2026
-* **Auteur :** [Redford S. St-Martin, Alexander Saint-Jean, Michael Matinyan, Étienne Desalniers]
+* **Auteur :** Redford S. St-Martin, Alexander Saint-Jean, Michael Matinyan, Étienne Desalniers
 * **Environnement :** Linux, Node.js v24.15.0, npm 11.12.1, Vitest 5.1.2, jsdom 31, React 19.2.8, Express 5.2.1 — branche `main`, commit `9919124`
 * **Statut global :** 🟠 GO avec réserves
 
