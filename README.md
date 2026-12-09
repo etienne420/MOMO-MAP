@@ -167,6 +167,7 @@ L'application est accessible par défaut sur `http://localhost:5173`.
 - `npm run dev` : Démarre le serveur de développement Vite.
 - `npm run build` : Génère le build de production dans `frontend/dist/`.
 - `npm run lint` : Analyse le code source avec Oxlint.
+- `npm test` : Exécute la suite de tests unitaires (Vitest + Testing Library).
 - `npm run preview` : Prévisualise localement le build de production.
 
 ### Backend (`backend/`)
