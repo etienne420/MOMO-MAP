@@ -5,6 +5,7 @@ import React, {
   useLayoutEffect,
   useCallback,
   useMemo,
+  useId,
   useImperativeHandle,
 } from 'react'
 import mapFinalSvgRaw from '../../../assets/map/MAP-FINAL.svg?raw'
@@ -366,8 +367,14 @@ function userConePath(headingAccuracyDeg = 25) {
 // Position en direct de l'utilisateur + cône de direction (calibré sur le Nord vrai).
 // La position et le cap animés arrivent par `store` (hooks/useUserLocationAndGyro.js) et sont
 // appliqués directement au DOM : le point glisse à 60 i/s sans re-rendre la carte.
-const UserLocationLayer = React.memo(function UserLocationLayer({ store, zoom = 1 }) {
+const UserLocationLayer = React.memo(function UserLocationLayer({ store, zoom = 1, avatarUrl = null }) {
   const rootRef = useRef(null)
+  // Identifiant unique pour le détourage circulaire de l'avatar (les « : » de useId sont retirés
+  // pour rester valides dans une référence url(#...) SVG)
+  const avatarClipId = useId().replace(/:/g, '')
+  // URL de l'avatar qui n'a pas pu être chargé : on retombe alors sur le point bleu
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState(null)
+  const hasAvatar = Boolean(avatarUrl) && failedAvatarUrl !== avatarUrl
   const accuracyRef = useRef(null)
   const coneGroupRef = useRef(null)
   const coneFillRef = useRef(null)
@@ -428,6 +435,9 @@ const UserLocationLayer = React.memo(function UserLocationLayer({ store, zoom = 
           <stop offset="55%" stopColor="#3b82f6" stopOpacity="0.22" />
           <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
         </radialGradient>
+        <clipPath id={avatarClipId}>
+          <circle cx="0" cy="0" r="13" />
+        </clipPath>
       </defs>
 
       {/* Halo de précision GPS en unités monde */}
@@ -449,8 +459,30 @@ const UserLocationLayer = React.memo(function UserLocationLayer({ store, zoom = 
 
         <circle cx="0" cy="1.2" r="9.5" fill="rgba(15, 23, 42, 0.22)" />
         <circle cx="0" cy="0" r="14" className="momo-user-pulse" />
-        <circle cx="0" cy="0" r="8.5" className="momo-user-dot-outer" />
-        <circle cx="0" cy="0" r="6" className="momo-user-dot-inner" />
+
+        {hasAvatar ? (
+          // Avatar équipé : il remplace le point bleu à la position actuelle de l'utilisateur
+          <g className="momo-user-avatar">
+            <circle cx="0" cy="1.5" r="15.5" fill="rgba(15, 23, 42, 0.28)" />
+            <circle cx="0" cy="0" r="14.5" className="momo-user-avatar-ring" />
+            <image
+              href={avatarUrl}
+              x="-13"
+              y="-13"
+              width="26"
+              height="26"
+              preserveAspectRatio="xMidYMid slice"
+              clipPath={`url(#${avatarClipId})`}
+              className="momo-user-avatar-img"
+              onError={() => setFailedAvatarUrl(avatarUrl)}
+            />
+          </g>
+        ) : (
+          <>
+            <circle cx="0" cy="0" r="8.5" className="momo-user-dot-outer" />
+            <circle cx="0" cy="0" r="6" className="momo-user-dot-inner" />
+          </>
+        )}
       </g>
     </g>
   )
@@ -531,6 +563,8 @@ export default function MapCanvas({
   controlRef = null,
   // Position en direct de l'utilisateur connecté (store animé de useUserLocationAndGyro)
   userLocationStore = null,
+  // Avatar équipé, affiché comme marqueur à la position de l'utilisateur
+  userAvatarUrl = null,
   showUserLocation = false,
   // Suivi de la position comme Google Maps : 'off' | 'follow' (centré) | 'compass' (carte orientée)
   followMode = 'off',
@@ -2211,7 +2245,7 @@ export default function MapCanvas({
 
           {/* Position GPS de l'utilisateur connecté et orientation du gyroscope (mobile uniquement) */}
           {showUserLocation && userLocationStore && (
-            <UserLocationLayer store={userLocationStore} zoom={zoom} />
+            <UserLocationLayer store={userLocationStore} zoom={zoom} avatarUrl={userAvatarUrl} />
           )}
 
           {/* DOLL 4: Room Vector Names Layer */}

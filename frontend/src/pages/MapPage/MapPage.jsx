@@ -469,6 +469,7 @@ export default function MapPage() {
         viewportInsets={viewportInsets}
         controlRef={mapControlsRef}
         userLocationStore={userLoc.store}
+        userAvatarUrl={avatarUrl}
         showUserLocation={isMobile && userLoc.visible}
         followMode={followMode}
         onFollowModeChange={setFollowMode}

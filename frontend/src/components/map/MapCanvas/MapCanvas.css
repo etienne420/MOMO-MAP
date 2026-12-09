@@ -910,9 +910,25 @@
   fill: #2563eb;
 }
 
+/* Avatar équipé : anneau blanc + image détourée en cercle */
+.momo-user-avatar-ring {
+  fill: #ffffff;
+  stroke: rgba(15, 23, 42, 0.18);
+  stroke-width: 1px;
+}
+
+.momo-user-avatar-img {
+  pointer-events: none;
+}
+
 /* Position périmée (aucune mesure GPS depuis 25 s) : point gris, comme Google Maps */
 .momo-user-location.is-stale .momo-user-dot-inner {
   fill: #94a3b8;
+}
+
+.momo-user-location.is-stale .momo-user-avatar {
+  opacity: 0.55;
+  filter: grayscale(1);
 }
 
 .momo-user-location.is-stale .momo-user-accuracy {
