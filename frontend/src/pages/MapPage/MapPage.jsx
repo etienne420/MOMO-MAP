@@ -95,7 +95,8 @@ export default function MapPage() {
 
   // Position GPS + gyroscope activés uniquement lorsque l'utilisateur clique sur le bouton de localisation (mobile uniquement)
   const [locationRequested, setLocationRequested] = useState(false)
-  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && isMobile && locationRequested })
+  const [offCampusDismissed, setOffCampusDismissed] = useState(false)
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && locationRequested })
   // Bouton « Ma position » à 3 états, comme Google Maps : 'off' -> 'follow' -> 'compass'
   const [followMode, setFollowMode] = useState('off')
 
@@ -443,6 +444,7 @@ export default function MapPage() {
     }
     if (followMode === 'off' || !userPosition) {
       if (!locationRequested) setLocationRequested(true)
+      setOffCampusDismissed(false)
       const updated = await refreshLocation()
       const targetPos = updated?.position || userPosition
       if (targetPos) {
@@ -509,6 +511,24 @@ export default function MapPage() {
               alt="MOMO-MAP"
             />
           </div>
+        </div>
+      )}
+
+      {(userLoc.status === 'anchored' || userLoc.status === 'denied') && !offCampusDismissed && (
+        <div className="map-offcampus-toast" role="status" aria-live="polite">
+          <span>
+            {userLoc.status === 'denied'
+              ? 'Localisation refusée ou indisponible — vérifiez les permissions.'
+              : 'Vous n’êtes pas près du collège — position ancrée sur le campus.'}
+          </span>
+          <button
+            type="button"
+            className="map-offcampus-toast__close"
+            onClick={() => setOffCampusDismissed(true)}
+            aria-label="Fermer le message"
+          >
+            ×
+          </button>
         </div>
       )}
 
