@@ -696,6 +696,7 @@ export default function MapCanvas({
   // every SVG path on each frame (big win on older / integrated GPUs).
   const lastPinRotRef = useRef('')
   const lastShadowOpacityRef = useRef('')
+  const shadowElsRef = useRef(null)
 
   const applyCameraTransform = useCallback((p, z, r = currentRotationRef.current) => {
     const rotStr = Math.abs(r) > 0.001 ? ` rotate(${r}deg)` : ''
@@ -709,17 +710,25 @@ export default function MapCanvas({
       lastPinRotRef.current = pinRot
       routePinRef.current.setAttribute('transform', pinRot)
     }
-    // Estompe les ombres 3D uniquement quand le niveau de zoom change (évite un recalc CSS à chaque pan)
-    if (containerRef.current && minZoomRef.current > 0) {
+    // Estompe directement les quelques groupes d'ombres 3D (sans invalider le CSS de toute la carte)
+    if (cameraSvgRef.current && minZoomRef.current > 0) {
       const minZ = minZoomRef.current
       const vp = viewportSizeRef.current
       const insetCoverZ = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
       const span = Math.max(0.01, insetCoverZ - minZ)
       const t = Math.max(0, Math.min(1, (z - minZ) / span))
-      const nextShadow = (0.24 * (1 - t)).toFixed(3)
+      const nextShadow = (0.24 * (1 - t)).toFixed(2)
       if (nextShadow !== lastShadowOpacityRef.current) {
         lastShadowOpacityRef.current = nextShadow
-        containerRef.current.style.setProperty('--map-shadow-opacity', nextShadow)
+        if (!shadowElsRef.current) {
+          shadowElsRef.current = Array.from(
+            cameraSvgRef.current.querySelectorAll('[data-vector-shadow="true"]'),
+          )
+        }
+        const els = shadowElsRef.current
+        for (let i = 0; i < els.length; i++) {
+          els[i].style.opacity = nextShadow
+        }
       }
     }
   }, [])

@@ -79,10 +79,7 @@
   fill: #64748b;
 }
 
-/* Les ombres 3D s'estompent progressivement jusqu'à 0 en zoomant */
-:is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [data-vector-shadow="true"] {
-  opacity: var(--map-shadow-opacity, 0.24) !important;
-}
+/* Les ombres 3D sont estompées directement en JS sur les éléments [data-vector-shadow] */
 
 .momo-layer--unzoomed.is-covered {
   opacity: 0;
@@ -272,7 +269,7 @@
   animation-play-state: paused;
 }
 
-/* Tirets blancs qui avancent le long du trajet pour indiquer le sens de la marche */
+/* Tirets blancs le long du trajet (statiques après l'apparition pour éviter les repaints CPU 60fps) */
 .momo-route-flow {
   fill: none;
   stroke: #ffffff;
@@ -282,9 +279,7 @@
   stroke-linejoin: round;
   stroke-dasharray: 3 7;
   opacity: 0;
-  animation:
-    momo-route-flow 1.4s linear infinite,
-    momo-route-fade-in 0.4s ease-out 2s forwards;
+  animation: momo-route-fade-in 0.4s ease-out 2s forwards;
 }
 
 @keyframes momo-route-flow {
