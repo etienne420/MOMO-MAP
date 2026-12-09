@@ -645,26 +645,3 @@ export default function MapPage() {
   )
 }
 
-// Logo du Collège Montmorency : placer le fichier officiel dans frontend/public/logo-montmorency.svg.
-// Tant qu'il est absent, on affiche le nom du Collège en texte.
-const LOGO_URL = '/logo.png'
-
-function MapLogo() {
-  const [failed, setFailed] = useState(false)
-  if (failed) {
-    return (
-      <div className="map-mobile-logo map-mobile-logo--text" aria-label="Collège Montmorency">
-        <span>Collège</span>
-        <span>Montmorency</span>
-      </div>
-    )
-  }
-  return (
-    <img
-      className="map-mobile-logo"
-      src={LOGO_URL}
-      alt="Collège Montmorency"
-      onError={() => setFailed(true)}
-    />
-  )
-}
