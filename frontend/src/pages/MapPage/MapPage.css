@@ -21,6 +21,54 @@ html.is-zoom-locked body {
   cursor: crosshair;
 }
 
+.map-page-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--color-bg-page, #fbfbfd);
+  opacity: 1;
+  transition: opacity 0.28s ease;
+}
+
+.map-page-loader.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.map-page-loader__icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  box-shadow: 0 10px 26px -8px rgba(15, 23, 42, 0.18);
+}
+
+.map-page-loader__spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid var(--color-border-soft, #e5e7eb);
+  border-top-color: var(--color-primary, #1e6b37);
+  animation: map-loader-spin 0.75s linear infinite;
+}
+
+.map-page-loader__text {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted, #64748b);
+}
+
+@keyframes map-loader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Floating Sidebar on the Left */
 .map-page-sidebar {
   position: relative;

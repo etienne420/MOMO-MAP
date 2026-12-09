@@ -63,6 +63,30 @@ export default function MapPage() {
   // Sur mobile : carte plein écran, itinéraire en haut, barre d'outils et commodités en bas
   const isMobile = useMediaQuery(MOBILE_QUERY)
   const [isSheetOpen, setIsSheetOpen] = useState(true)
+  const [isMapReady, setIsMapReady] = useState(false)
+  const [showLoader, setShowLoader] = useState(true)
+
+  // Masque la carte pendant le premier rendu lourd du SVG puis fond en douceur
+  useEffect(() => {
+    let raf1 = 0
+    let raf2 = 0
+    let readyTimer = 0
+    let unmountTimer = 0
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        readyTimer = window.setTimeout(() => {
+          setIsMapReady(true)
+          unmountTimer = window.setTimeout(() => setShowLoader(false), 300)
+        }, 180)
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(raf1)
+      window.cancelAnimationFrame(raf2)
+      window.clearTimeout(readyTimer)
+      window.clearTimeout(unmountTimer)
+    }
+  }, [])
 
   // Position GPS + gyroscope activés uniquement lorsque l'utilisateur clique sur le bouton de localisation (mobile uniquement)
   const [locationRequested, setLocationRequested] = useState(false)
@@ -450,6 +474,18 @@ export default function MapPage() {
 
   return (
     <div className={`map-page-screen ${isMobile ? 'is-mobile' : ''} ${pickingField ? 'is-picking-room' : ''}`}>
+      {showLoader && (
+        <div
+          className={`map-page-loader ${isMapReady ? 'is-hidden' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <img className="map-page-loader__icon" src="/app-icon.png" alt="MOMO-MAP" />
+          <div className="map-page-loader__spinner" aria-hidden="true" />
+          <p className="map-page-loader__text">Chargement de la carte…</p>
+        </div>
+      )}
+
       {/* Carte interactive plein écran */}
       <MapCanvas
         theme={theme}
