@@ -1,7 +1,7 @@
 {
   "name": "MOMO-MAP - Collège Montmorency",
   "short_name": "MOMO-MAP",
-  "description": "La carte interactive du Collège Montmorency.",
+  "description": "Application de navigation et d’orientation pour le Collège Montmorency.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

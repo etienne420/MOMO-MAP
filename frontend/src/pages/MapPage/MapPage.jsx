@@ -8,7 +8,6 @@ import DevControlModal from '../../components/map/DevControlModal/DevControlModa
 import MobileToolbar, {
   GearIcon,
   ShopIcon,
-  UserIcon,
 } from '../../components/map/MobileToolbar/MobileToolbar'
 import {
   getCurrentUserId,
@@ -636,8 +635,6 @@ export default function MapPage() {
               locationStatus={userLoc.status}
               onOpenSettings={() => navigate('/settings')}
               onOpenShop={() => navigate('/shop')}
-              onOpenProfile={() => navigate('/settings')}
-              avatarUrl={avatarUrl}
               devButton={devToggle || null}
             />
             <section
@@ -694,15 +691,6 @@ export default function MapPage() {
               title="Préférences"
             >
               <GearIcon />
-            </button>
-            <button
-              type="button"
-              className="map-page-nav-btn map-page-nav-btn--avatar"
-              onClick={() => navigate('/settings')}
-              aria-label="Mon profil"
-              title="Mon profil"
-            >
-              {avatarUrl ? <img src={avatarUrl} alt="" /> : <UserIcon />}
             </button>
           </div>
           <RoutePanel

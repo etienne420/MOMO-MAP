@@ -197,7 +197,7 @@ export default function SettingsPage() {
         </button>
         <div className="settings-page__titles">
           <h1>Préférences</h1>
-          <p>Personnalisez votre carte et vos itinéraires.</p>
+          <p>Personnalisez votre expérience dans l’application.</p>
         </div>
         {status && (
           <span className="settings-page__status" role="status" aria-live="polite">
@@ -346,9 +346,6 @@ export default function SettingsPage() {
             <div className="settings-field">
               <div className="settings-field__label">
                 <span className="settings-row__label">Chemin vers les toilettes</span>
-                <small className="settings-row__hint">
-                  Indiquez le type de toilettes à privilégier lors de vos déplacements.
-                </small>
               </div>
               <div className="settings-segmented" role="group" aria-label="Chemin vers les toilettes">
                 {WASHROOM_OPTIONS.map((option) => {
