@@ -3,11 +3,13 @@ import { once } from "node:events";
 import express from "express";
 import jwt from "jsonwebtoken";
 import test from "node:test";
-import { createAuthRouter } from "../routes/auth.js";
+import { createUsersController } from "../controllers/users-controller.js";
 
 const JWT_SECRET = "test-secret-with-more-than-thirty-two-characters";
 
-function createUserModel(users) {
+function createUserModel() {
+  const users = [];
+
   return {
     async findOne({ $or }) {
       return (
@@ -23,34 +25,52 @@ function createUserModel(users) {
       );
     },
     async create(values) {
-      if (users.some((user) => user.username === values.username)) {
-        const error = new Error("Duplicate username");
+      if (
+        users.some(
+          (user) => user.username === values.username || user.email === values.email,
+        )
+      ) {
+        const error = new Error("Duplicate key");
         error.code = 11000;
         throw error;
       }
 
       const user = {
-        role: "user",
-        ...values,
         _id: `user-${users.length + 1}`,
+        username: values.username,
+        email: values.email,
+        password: values.password,
+        role: values.role ?? "user",
+        tokens: values.tokens ?? 1,
+        themeActuel: null,
+        avatarActuel: null,
+        ownedThemes: [],
+        ownedAvatars: [],
+        settings: {},
       };
       users.push(user);
+      return user;
+    },
+    async findByIdAndUpdate(id, update) {
+      const user = users.find((entry) => entry._id === id);
+      if (!user) return null;
+      if (update?.$inc?.tokens) user.tokens += update.$inc.tokens;
       return user;
     },
   };
 }
 
 test("auth endpoints match the frontend request and JWT contract", async (t) => {
-  const users = [];
+  const userModel = createUserModel();
+  const controller = createUsersController({
+    UserModel: userModel,
+    jwtSecret: JWT_SECRET,
+  });
+
   const app = express();
   app.use(express.json());
-  app.use(
-    "/auth",
-    createAuthRouter({
-      UserModel: createUserModel(users),
-      jwtSecret: JWT_SECRET,
-    }),
-  );
+  app.post("/auth/register", controller.register);
+  app.post("/auth/login", controller.login);
 
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -79,13 +99,15 @@ test("auth endpoints match the frontend request and JWT contract", async (t) => 
 
   const registrationResult = await registration.json();
   assert.equal(typeof registrationResult.token, "string");
+  assert.equal(registrationResult.accessToken, registrationResult.token);
+  assert.equal(typeof registrationResult.user, "object");
   const registrationClaims = jwt.verify(registrationResult.token, JWT_SECRET);
   assert.equal(registrationClaims.role, "user");
-  assert.equal(users[0].role, "user");
   assert.equal(registrationClaims.sub, "user-1");
   assert.ok(registrationClaims.exp > registrationClaims.iat);
-  assert.notEqual(users[0].password, "map-password");
-  assert.equal(users[0].username, "mapuser");
+  assert.equal(registrationResult.user.role, "user");
+  assert.notEqual(registrationResult.user.password, "map-password");
+  assert.equal(registrationResult.user.username, "mapuser");
 
   const duplicateRegistration = await post("/register", {
     username: "mapuser",
@@ -129,7 +151,9 @@ test("auth endpoints match the frontend request and JWT contract", async (t) => 
     message: "Identifiants invalides.",
   });
 
-  users[0].role = "admin";
+  // Promouvoir l'utilisateur en admin et vérifier que le jeton reflète le rôle.
+  const registeredUser = (await userModel.findOne({ $or: [{ username: /^mapuser$/i }] }));
+  registeredUser.role = "admin";
   const adminLogin = await post("/login", {
     username: "mapuser",
     password: "map-password",
