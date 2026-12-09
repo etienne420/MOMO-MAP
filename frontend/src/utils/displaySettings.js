@@ -130,9 +130,9 @@ const SHOW_POI_KEY = 'momo-map.show-poi'
 export function getShowPoiSetting() {
   try {
     const raw = window.localStorage.getItem(SHOW_POI_KEY)
-    return raw === null ? true : raw === 'true'
+    return raw === null ? false : raw === 'true'
   } catch {
-    return true
+    return false
   }
 }
 

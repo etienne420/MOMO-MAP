@@ -178,7 +178,6 @@ export default function SettingsPage() {
           ? [
               { key: 'devViewPath', label: 'View path' },
               { key: 'devViewDoors', label: 'View doors' },
-              { key: 'devViewNames', label: 'View names' },
             ]
           : []),
       ]

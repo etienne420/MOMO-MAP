@@ -48,18 +48,36 @@ export default function MapPage() {
   const [theme, setTheme] = useState(() => getCachedTheme())
   const [reducedMotion, setReducedMotion] = useState(false)
   // Préférences d'affichage propres à l'appareil (page Préférences)
-  const [showPoi] = useState(() => getShowPoiSetting())
-  const [roomNumberMode] = useState(() => getRoomNumberDisplaySetting())
-  const [washroomPreference] = useState(() => getWashroomPreferenceSetting())
+  const [showPoi, setShowPoi] = useState(() => getShowPoiSetting())
+  const [roomNumberMode, setRoomNumberMode] = useState(() => getRoomNumberDisplaySetting())
+  const [washroomPreference, setWashroomPreference] = useState(() =>
+    getWashroomPreferenceSetting(),
+  )
   const [isDevMode, setIsDevMode] = useState(
     () => getSessionRole() === 'admin' && getDevModeSetting(),
   )
   const initialDevView = getDevViewSettings()
   const [devViewPath, setDevViewPath] = useState(() => initialDevView.devViewPath)
   const [devViewDoors, setDevViewDoors] = useState(() => initialDevView.devViewDoors)
-  const [devViewNames, setDevViewNames] = useState(() => initialDevView.devViewNames)
   const [isDevModalOpen, setIsDevModalOpen] = useState(false)
   const [vectorOverrides, setVectorOverrides] = useState(() => loadVectorOverrides())
+
+  // Les préférences peuvent être modifiées dans un autre onglet ou à la page Préférences :
+  // on les relit quand la carte reprend le focus pour que l'affichage reste cohérent.
+  useEffect(() => {
+    const syncDisplayPreferences = () => {
+      setShowPoi(getShowPoiSetting())
+      setRoomNumberMode(getRoomNumberDisplaySetting())
+      setWashroomPreference(getWashroomPreferenceSetting())
+    }
+    window.addEventListener('focus', syncDisplayPreferences)
+    window.addEventListener('storage', syncDisplayPreferences)
+    return () => {
+      window.removeEventListener('focus', syncDisplayPreferences)
+      window.removeEventListener('storage', syncDisplayPreferences)
+    }
+  }, [])
+
   const vectorOverridesRef = useRef(vectorOverrides)
   const [overrideSaveState, setOverrideSaveState] = useState({ status: 'idle', error: null })
   const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(getCurrentUserId()))
@@ -180,7 +198,6 @@ export default function MapPage() {
             setIsDevMode(dev.devMode)
             setDevViewPath(dev.devViewPath)
             setDevViewDoors(dev.devViewDoors)
-            setDevViewNames(dev.devViewNames)
           } else {
             setIsDevMode(false)
             setIsDevModalOpen(false)
@@ -528,9 +545,9 @@ export default function MapPage() {
       <MapCanvas
         theme={theme}
         reducedMotion={reducedMotion}
-        showRoomNames={roomNumberMode === 'never' ? false : isDevMode ? devViewNames : true}
+        showRoomNames={roomNumberMode !== 'never'}
         roomNumberMode={roomNumberMode}
-        showPins={(isDevMode && devViewDoors) || showPoi}
+        showPins={showPoi || (isDevMode && devViewDoors)}
         showCorridorPath={isDevMode && devViewPath}
         toiletPreference={washroomPreference}
         activeAmenityId={activeAmenityId}
