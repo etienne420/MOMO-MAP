@@ -57,6 +57,8 @@ function getPublicUser(user) {
 
 export function createUsersController({
   UserModel = User,
+  ThemeModel = Theme,
+  AvatarModel = Avatar,
   jwtSecret = process.env.JWT_SECRET,
 } = {}) {
   // ==========================================
@@ -369,8 +371,8 @@ export function createUsersController({
   async function getShopCatalog(req, res, next) {
     try {
       const [themes, avatars] = await Promise.all([
-        Theme.find({}).lean(),
-        Avatar.find({}).lean(),
+        ThemeModel.find({}).lean(),
+        AvatarModel.find({}).lean(),
       ]);
       res.json({ themes, avatars });
     } catch (error) {
@@ -393,7 +395,7 @@ export function createUsersController({
         return res.status(400).json({ message: "Identifiant d'article requis." });
       }
 
-      const Model = kind === "theme" ? Theme : Avatar;
+      const Model = kind === "theme" ? ThemeModel : AvatarModel;
       const item = await Model.findById(itemId);
       if (!item) {
         return res.status(404).json({ message: "Article introuvable." });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import './MobileToolbar.css'
 
 function LocateIcon() {
@@ -57,15 +57,6 @@ export function ShopIcon() {
   )
 }
 
-export function UserIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7v1H4v-1Z" />
-    </svg>
-  )
-}
-
 // Barre d'outils flottante de la carte sur mobile (au-dessus du panneau des commodités)
 export default function MobileToolbar({
   onLocate,
@@ -73,14 +64,8 @@ export default function MobileToolbar({
   locationStatus = 'idle',
   onOpenSettings,
   onOpenShop,
-  onOpenProfile,
-  avatarUrl = null,
-  avatarLabel = 'Mon profil',
   devButton = null,
 }) {
-  const [avatarFailed, setAvatarFailed] = useState(false)
-  const showAvatar = Boolean(avatarUrl) && !avatarFailed
-
   return (
     <nav className="mobile-toolbar" aria-label="Outils de la carte">
       <div className="mobile-toolbar__group">
@@ -94,7 +79,7 @@ export default function MobileToolbar({
         >
           {followMode === 'compass' ? <CompassIcon /> : followMode === 'follow' ? <FollowIcon /> : <LocateIcon />}
         </button>
-        <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onOpenSettings} aria-label="Paramètres" title="Paramètres">
+        <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onOpenSettings} aria-label="Préférences" title="Préférences">
           <GearIcon />
         </button>
       </div>
@@ -102,13 +87,6 @@ export default function MobileToolbar({
       <div className="mobile-toolbar__group">
         <button type="button" className="mobile-toolbar__btn mobile-toolbar__btn--tinted" onClick={onOpenShop} aria-label="Boutique" title="Boutique">
           <ShopIcon />
-        </button>
-        <button type="button" className="mobile-toolbar__btn mobile-toolbar__avatar" onClick={onOpenProfile} aria-label={avatarLabel} title={avatarLabel}>
-          {showAvatar ? (
-            <img src={avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
-          ) : (
-            <UserIcon />
-          )}
         </button>
       </div>
 

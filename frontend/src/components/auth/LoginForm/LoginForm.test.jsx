@@ -157,3 +157,87 @@ describe('LoginForm — inscription', () => {
     expect(onModeChange).toHaveBeenCalledWith('signin')
   })
 })
+
+describe('LoginForm — comportements supplémentaires', () => {
+  it("désactive le bouton pendant l'envoi pour éviter un double envoi", async () => {
+    let resolveRequest
+    signIn.mockImplementation(() => new Promise((resolve) => (resolveRequest = resolve)))
+    const { container } = render(<LoginForm mode="signin" onModeChange={vi.fn()} />)
+    fill(/nom d'utilisateur/i, 'jdoe')
+    fill(/^mot de passe/i, 'secret123')
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+
+    const submit = container.querySelector('button[type="submit"]')
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(signIn).toHaveBeenCalledTimes(1)
+
+    resolveRequest({ token: 'x' })
+    expect(await screen.findByText('Connexion réussie ! Bienvenue sur MOMO-MAP.')).toBeTruthy()
+    expect(container.querySelector('button[type="submit"]').disabled).toBe(false)
+  })
+
+  it("affiche un message générique si l'erreur du serveur n'a pas de texte", async () => {
+    signIn.mockRejectedValue({})
+    renderForm('signin')
+    fill(/nom d'utilisateur/i, 'jdoe')
+    fill(/^mot de passe/i, 'secret123')
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+
+    expect(await screen.findByText('Une erreur est survenue. Veuillez réessayer.')).toBeTruthy()
+  })
+
+  it("efface le message d'erreur du serveur dès qu'on modifie un champ", async () => {
+    signIn.mockRejectedValue(new Error('Identifiants invalides.'))
+    renderForm('signin')
+    fill(/nom d'utilisateur/i, 'jdoe')
+    fill(/^mot de passe/i, 'mauvais')
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+    await screen.findByText('Identifiants invalides.')
+
+    fill(/^mot de passe/i, 'bon-mot-de-passe')
+    expect(screen.queryByText('Identifiants invalides.')).toBeNull()
+  })
+
+  it('marque les champs en erreur pour les lecteurs d’écran', () => {
+    renderForm('signin')
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+
+    const username = screen.getByLabelText(/nom d'utilisateur/i)
+    expect(username.getAttribute('aria-invalid')).toBe('true')
+    expect(username.getAttribute('aria-describedby')).toBe('signin-username-error')
+  })
+
+  it('inscription : affiche toutes les erreurs si le formulaire est vide', () => {
+    renderForm('signup')
+    fireEvent.click(screen.getByRole('button', { name: "S'inscrire" }))
+
+    expect(screen.getByText("Veuillez saisir un nom d'utilisateur.")).toBeTruthy()
+    expect(screen.getByText('Veuillez saisir votre courriel.')).toBeTruthy()
+    expect(screen.getByText('Veuillez saisir votre mot de passe.')).toBeTruthy()
+    expect(signUp).not.toHaveBeenCalled()
+  })
+
+  it('inscription : refuse un courriel mal formé', () => {
+    renderForm('signup')
+    fill(/nom d'utilisateur/i, 'jdoe')
+    fill(/courriel/i, 'pas-un-courriel')
+    fill(/^mot de passe/i, 'motdepasse123')
+    fireEvent.click(screen.getByRole('button', { name: "S'inscrire" }))
+
+    expect(screen.getByText('Veuillez saisir une adresse courriel valide.')).toBeTruthy()
+    expect(signUp).not.toHaveBeenCalled()
+  })
+
+  it("inscription : affiche l'erreur du serveur (ex. nom déjà pris) sans signaler de succès", async () => {
+    signUp.mockRejectedValue(new Error("Ce nom d'utilisateur est déjà utilisé."))
+    const { onSubmitSuccess } = renderForm('signup')
+    fill(/nom d'utilisateur/i, 'jdoe')
+    fill(/courriel/i, 'jdoe@cmontmorency.qc.ca')
+    fill(/^mot de passe/i, 'motdepasse123')
+    fireEvent.click(screen.getByRole('button', { name: "S'inscrire" }))
+
+    expect(await screen.findByText("Ce nom d'utilisateur est déjà utilisé.")).toBeTruthy()
+    expect(onSubmitSuccess).not.toHaveBeenCalled()
+  })
+})

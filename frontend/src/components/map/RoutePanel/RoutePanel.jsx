@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { findRoute, findRouteFromPoint, resolveRoom } from '../../../utils/routing'
 import { getClearInputsOnRouteEraseSetting } from '../../../utils/displaySettings'
 import { SVG_UNITS_PER_METER } from '../../../utils/geoCalibration'
+import LocalSearchBar from '../LocalSearchBar/LocalSearchBar'
 
 function formatRouteEta(lengthSvg) {
   if (!Number.isFinite(lengthSvg) || lengthSvg <= 0) return ''
@@ -90,13 +91,14 @@ export default function RoutePanel({
     }
   }
 
-  const handleKeyDown = (e, val, field) => {
-    if (e.key !== 'Enter') return
+  // Entrée dans un champ, ou choix d'une suggestion : trajet si possible, sinon recherche du local
+  const runSearch = (field, nextDepart, nextDest) => {
     onSearchStart?.()
-    if (depart.trim() && destination.trim()) {
-      computeRoute(depart, destination)
-    } else if (field === 'destination' && !depart.trim() && destination.trim() && userLocation) {
-      computeRouteFromLocation(destination)
+    const val = field === 'depart' ? nextDepart : nextDest
+    if (nextDepart.trim() && nextDest.trim()) {
+      computeRoute(nextDepart, nextDest)
+    } else if (field === 'destination' && !nextDepart.trim() && nextDest.trim() && userLocation) {
+      computeRouteFromLocation(nextDest)
     } else if (val.trim() && onSelectRoom) {
       // Un seul champ rempli : on résout aussi les noms personnalisés et on centre la carte
       const resolved = resolveRoom(val.trim(), roomOverrides)
@@ -104,8 +106,18 @@ export default function RoutePanel({
     }
   }
 
-  const handleChange = (setter) => (e) => {
-    setter(e.target.value)
+  const handleSuggestion = (field) => (room) => {
+    if (field === 'depart') {
+      setDepart(room.label)
+      runSearch('depart', room.label, destination)
+    } else {
+      setDestination(room.label)
+      runSearch('destination', depart, room.label)
+    }
+  }
+
+  const handleChange = (setter) => (value) => {
+    setter(value)
     if (status?.type === 'error') setStatus(null)
   }
 
@@ -129,17 +141,18 @@ export default function RoutePanel({
   return (
     <div className="route-card" role="region" aria-label="Recherche d'itinéraire">
       <div className="route-card__inputs">
-        <div className="route-card__input-wrap">
-          <input
-            type="text"
-            className="route-card__input"
-            placeholder="Départ (A-3133)"
-            value={depart}
-            onFocus={() => onSearchStart?.()}
-            onChange={handleChange(setDepart)}
-            onKeyDown={(e) => handleKeyDown(e, depart, 'depart')}
-            aria-label="Point de départ"
-          />
+        <LocalSearchBar
+          className="route-card__input-wrap"
+          inputClassName="route-card__input"
+          placeholder="Départ (A-3133)"
+          value={depart}
+          onFocus={() => onSearchStart?.()}
+          onChange={handleChange(setDepart)}
+          onSubmit={() => runSearch('depart', depart, destination)}
+          onSelect={handleSuggestion('depart')}
+          ariaLabel="Point de départ"
+          roomOverrides={roomOverrides}
+        >
           {onTogglePick && (
             <button
               type="button"
@@ -152,18 +165,19 @@ export default function RoutePanel({
               <CursorPickIcon />
             </button>
           )}
-        </div>
-        <div className="route-card__input-wrap">
-          <input
-            type="text"
-            className="route-card__input"
-            placeholder="Destination (B-3300)"
-            value={destination}
-            onFocus={() => onSearchStart?.()}
-            onChange={handleChange(setDestination)}
-            onKeyDown={(e) => handleKeyDown(e, destination, 'destination')}
-            aria-label="Destination"
-          />
+        </LocalSearchBar>
+        <LocalSearchBar
+          className="route-card__input-wrap"
+          inputClassName="route-card__input"
+          placeholder="Destination (B-3300)"
+          value={destination}
+          onFocus={() => onSearchStart?.()}
+          onChange={handleChange(setDestination)}
+          onSubmit={() => runSearch('destination', depart, destination)}
+          onSelect={handleSuggestion('destination')}
+          ariaLabel="Destination"
+          roomOverrides={roomOverrides}
+        >
           {onTogglePick && (
             <button
               type="button"
@@ -176,7 +190,7 @@ export default function RoutePanel({
               <CursorPickIcon />
             </button>
           )}
-        </div>
+        </LocalSearchBar>
       </div>
 
       <button

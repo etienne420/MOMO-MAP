@@ -8,7 +8,6 @@ import DevControlModal from '../../components/map/DevControlModal/DevControlModa
 import MobileToolbar, {
   GearIcon,
   ShopIcon,
-  UserIcon,
 } from '../../components/map/MobileToolbar/MobileToolbar'
 import {
   getCurrentUserId,
@@ -30,6 +29,11 @@ import {
 import useMediaQuery, { MOBILE_QUERY } from '../../hooks/useMediaQuery'
 import usePageZoomLock from '../../hooks/usePageZoomLock'
 import useUserLocationAndGyro from '../../hooks/useUserLocationAndGyro'
+import {
+  getShowPoiSetting,
+  getRoomNumberDisplaySetting,
+  getWashroomPreferenceSetting,
+} from '../../utils/displaySettings'
 import { applyUiTheme, getCachedTheme } from '../../utils/theme'
 import './MapPage.css'
 
@@ -43,6 +47,10 @@ export default function MapPage() {
   const [route, setRoute] = useState(null)
   const [theme, setTheme] = useState(() => getCachedTheme())
   const [reducedMotion, setReducedMotion] = useState(false)
+  // Préférences d'affichage propres à l'appareil (page Préférences)
+  const [showPoi] = useState(() => getShowPoiSetting())
+  const [roomNumberMode] = useState(() => getRoomNumberDisplaySetting())
+  const [washroomPreference] = useState(() => getWashroomPreferenceSetting())
   const [isDevMode, setIsDevMode] = useState(
     () => getSessionRole() === 'admin' && getDevModeSetting(),
   )
@@ -520,9 +528,11 @@ export default function MapPage() {
       <MapCanvas
         theme={theme}
         reducedMotion={reducedMotion}
-        showRoomNames={isDevMode && devViewNames}
-        showPins={isDevMode && devViewDoors}
+        showRoomNames={roomNumberMode === 'never' ? false : isDevMode ? devViewNames : true}
+        roomNumberMode={roomNumberMode}
+        showPins={(isDevMode && devViewDoors) || showPoi}
         showCorridorPath={isDevMode && devViewPath}
+        toiletPreference={washroomPreference}
         activeAmenityId={activeAmenityId}
         selectedRoomId={selectedRoomId}
         selectedRoomIds={isDevModalOpen ? devSelectedRoomIds : null}
@@ -625,8 +635,6 @@ export default function MapPage() {
               locationStatus={userLoc.status}
               onOpenSettings={() => navigate('/settings')}
               onOpenShop={() => navigate('/shop')}
-              onOpenProfile={() => navigate('/settings')}
-              avatarUrl={avatarUrl}
               devButton={devToggle || null}
             />
             <section
@@ -679,19 +687,10 @@ export default function MapPage() {
               type="button"
               className="map-page-nav-btn"
               onClick={() => navigate('/settings')}
-              aria-label="Paramètres"
-              title="Paramètres"
+              aria-label="Préférences"
+              title="Préférences"
             >
               <GearIcon />
-            </button>
-            <button
-              type="button"
-              className="map-page-nav-btn map-page-nav-btn--avatar"
-              onClick={() => navigate('/settings')}
-              aria-label="Mon profil"
-              title="Mon profil"
-            >
-              {avatarUrl ? <img src={avatarUrl} alt="" /> : <UserIcon />}
             </button>
           </div>
           <RoutePanel

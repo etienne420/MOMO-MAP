@@ -332,3 +332,66 @@ export function findRouteFromPoint(startPoint, toText, roomOverrides = null) {
     },
   }
 }
+
+// --- Suggestions de locaux pendant la saisie ---------------------------------------
+
+// Sans accents ni majuscules : « bibliotheque » trouve « Bibliothèque »
+const fold = (s) =>
+  normalize(s)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+const foldCompact = (s) => fold(s).replace(/[\s_\-–—.]/g, '')
+
+const ROOM_TYPE_LABELS = {
+  classroom: 'Local',
+  stairs: 'Escalier',
+  'wc-m': 'Toilettes hommes',
+  'wc-f': 'Toilettes femmes',
+}
+
+// Identifiants générés par le logiciel de dessin (rect123, path456) : pas des vrais noms de local
+const isGeneratedId = (id) => /^(rect|path|g|polygon)\d+$/i.test(String(id || ''))
+
+const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' })
+
+// Locaux dont le numéro ou le nom personnalisé correspond à ce qui est tapé, les meilleurs d'abord.
+// Retourne [{ id, label, subtitle, type }] : `label` est ce qu'on écrit dans le champ.
+export function searchRooms(query, roomOverrides = null, limit = 6) {
+  const q = fold(query)
+  const qc = foldCompact(query)
+  if (!qc) return []
+
+  const results = []
+  for (const room of ROOMS_BY_KEY.values()) {
+    const customLabel =
+      typeof roomOverrides?.[room.id]?.label === 'string' ? roomOverrides[room.id].label.trim() : ''
+    if (isGeneratedId(room.id) && !customLabel) continue
+
+    const idc = foldCompact(room.id)
+    const digits = idc.replace(/^[a-z]+/, '') // « a3133 » -> « 3133 »
+    let score = null
+    if (idc === qc) score = 0
+    else if (idc.startsWith(qc)) score = 1
+    else if (digits.startsWith(qc)) score = 2
+    if (customLabel) {
+      const lab = fold(customLabel)
+      const labScore =
+        lab === q ? 0 : lab.startsWith(q) || lab.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : lab.includes(q) ? 3 : null
+      if (labScore != null && (score == null || labScore < score)) score = labScore
+    }
+    if (score == null && idc.includes(qc)) score = 4
+    if (score == null) continue
+
+    const typeLabel = ROOM_TYPE_LABELS[room.type] || 'Local'
+    results.push({
+      id: room.id,
+      label: customLabel || room.id,
+      subtitle: customLabel && !isGeneratedId(room.id) ? `${room.id} · ${typeLabel}` : typeLabel,
+      type: room.type,
+      score,
+    })
+  }
+
+  results.sort((a, b) => a.score - b.score || collator.compare(a.label, b.label))
+  return results.slice(0, limit).map(({ score: _score, ...rest }) => rest)
+}
