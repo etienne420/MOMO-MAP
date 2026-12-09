@@ -713,29 +713,22 @@ export default function MapCanvas({
     const wrapper = buildingRoomsWrapperRef.current
     if (!wrapper) return
 
+    // Les couleurs personnalisées passent par le style en ligne : elles gardent ainsi la priorité
+    // sur le thème CSS (voir le bloc « Thème de l'utilisateur » de MapCanvas.css). Quand elles
+    // sont retirées, les attributs fill/stroke d'origine (et le cas échéant le thème) reprennent.
     const roomEls = wrapper.querySelectorAll('#momo-rooms-vectors [data-name]')
     roomEls.forEach((el) => {
       const rid = el.getAttribute('data-name')
-      const baseColor = el.getAttribute('data-color')
       const ov = roomOverrides?.[rid]
       if (ov?.color) {
-        el.setAttribute('fill', ov.color)
-      } else if (baseColor) {
-        el.setAttribute('fill', baseColor)
+        el.style.fill = ov.color
+      } else {
+        el.style.removeProperty('fill')
       }
       if (ov?.stroke) {
-        if (!el.hasAttribute('data-base-stroke')) {
-          el.setAttribute('data-base-stroke', el.getAttribute('stroke') || '')
-        }
-        el.setAttribute('stroke', ov.stroke)
-      } else if (el.hasAttribute('data-base-stroke')) {
-        const baseStroke = el.getAttribute('data-base-stroke')
-        if (baseStroke) {
-          el.setAttribute('stroke', baseStroke)
-        } else {
-          el.removeAttribute('stroke')
-        }
-        el.removeAttribute('data-base-stroke')
+        el.style.stroke = ov.stroke
+      } else {
+        el.style.removeProperty('stroke')
       }
       el.style.display = ov?.visible === false ? 'none' : ''
     })
@@ -744,12 +737,11 @@ export default function MapCanvas({
     pinEls.forEach((el) => {
       const pid = el.getAttribute('data-pin-id')
       const cat = el.getAttribute('data-pin-category')
-      const baseColor = el.getAttribute('data-color')
       const ov = pinOverrides?.[pid] || pinOverrides?.[cat]
       if (ov?.color) {
-        el.setAttribute('fill', ov.color)
-      } else if (baseColor) {
-        el.setAttribute('fill', baseColor)
+        el.style.fill = ov.color
+      } else {
+        el.style.removeProperty('fill')
       }
       el.style.display = ov?.visible === false ? 'none' : ''
     })

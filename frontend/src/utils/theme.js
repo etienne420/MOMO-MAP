@@ -9,6 +9,9 @@
 //   greenColor      -> (optionnel) espaces verts (#358838)
 //   primaryColor    -> (optionnel) couleur principale de l'interface (boutons, focus, tracé)
 //   animate         -> active les animations décoratives de la carte
+// Les couleurs s'appliquent à tous les niveaux de zoom : les locaux et les pins du plan
+// détaillé conservent leur teinte de catégorie (locaux, escaliers, toilettes, ailes) et le
+// thème la mélange à sa palette au lieu de l'écraser (voir MapCanvas.css).
 // Sans thème équipé, la carte et l'interface gardent leurs couleurs d'origine.
 
 const CACHE_KEY = 'momo-map.theme'
@@ -35,6 +38,46 @@ export function sanitizeColor(value) {
   return /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla)\([\d\s.,%/-]+\)|[a-z]+)$/i.test(color) ? color : null
 }
 
+// Convertit une couleur CSS simple (hex ou rgb) en composantes 0-255 pour en déduire la luminosité.
+// Les autres formats (hsl, noms) retombent sur le mode du thème.
+function parseColorToRgb(value) {
+  if (typeof value !== 'string') return null
+  const color = value.trim()
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(color)
+  if (hex) {
+    let digits = hex[1]
+    if (digits.length === 3 || digits.length === 4) {
+      digits = digits
+        .split('')
+        .map((char) => char + char)
+        .join('')
+    }
+    if (digits.length !== 6 && digits.length !== 8) return null
+    return {
+      r: parseInt(digits.slice(0, 2), 16),
+      g: parseInt(digits.slice(2, 4), 16),
+      b: parseInt(digits.slice(4, 6), 16),
+    }
+  }
+  const rgb = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)/i.exec(color)
+  if (rgb) {
+    return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]) }
+  }
+  return null
+}
+
+// Une couleur de fond sombre demande des étiquettes claires (et inversement).
+function isDarkColor(value, fallback = false) {
+  const rgb = parseColorToRgb(value)
+  if (!rgb) return fallback
+  const linear = (component) => {
+    const channel = Math.min(Math.max(component, 0), 255) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+  return luminance < 0.5
+}
+
 // Variables CSS appliquées au conteneur de la carte (MapCanvas)
 export function getMapThemeVars(theme) {
   if (!theme || typeof theme !== 'object') return {}
@@ -51,6 +94,14 @@ export function getMapThemeVars(theme) {
     const color = sanitizeColor(value)
     if (color) vars[name] = color
   }
+  // Aucune couleur valide : on ne pose pas de thème (la carte garde ses couleurs d'origine).
+  if (Object.keys(vars).length === 0) return vars
+
+  // Couleurs des étiquettes de locaux (niveau de zoom le plus profond) : elles doivent rester
+  // lisibles sur le sol du thème, quel que soit le niveau de zoom.
+  const darkGround = isDarkColor(vars['--map-ground'] || '#ffffff', theme.mode === 'dark')
+  vars['--map-label-fill'] = darkGround ? '#ffffff' : '#111827'
+  vars['--map-label-stroke'] = darkGround ? '#0b1220' : '#ffffff'
   return vars
 }
 

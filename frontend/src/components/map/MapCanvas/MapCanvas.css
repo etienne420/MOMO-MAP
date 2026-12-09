@@ -509,38 +509,199 @@
 /* ==========================================================================
    Thème de l'utilisateur (variables posées par MapCanvas, voir utils/theme.js)
    Les couleurs d'origine de MAP-FINAL.svg servent de valeurs par défaut : sans thème, rien ne change.
+   Les règles n'utilisent volontairement pas !important : les couleurs personnalisées du mode dev
+   (styles en ligne sur les vecteurs) et les filtres d'équipements gardent la priorité.
    ========================================================================== */
-.map-canvas-container.has-theme :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [fill="white" i] {
+
+/* --- Couleurs structurelles : sol, blocs, rues, contours, espaces verts ---
+   Appliquées à tous les calques (vue générale, plan du campus, locaux) pour que
+   le thème reste visible à chaque niveau de zoom. */
+.map-canvas-container.has-theme {
+  /* Variante plus contrastée de la couleur principale, pour les traits fins
+     (couloir, itinéraire) qui seraient peu lisibles avec un accent très clair. */
+  --map-accent-strong: color-mix(
+    in srgb,
+    var(--map-accent, #2a74fd) 55%,
+    var(--map-road-outline, #646464)
+  );
+}
+
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  [fill="white" i] {
   fill: var(--map-ground, #ffffff);
 }
 
-.map-canvas-container.has-theme :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) :is([fill="#d9d9d9" i], [fill="#e0e0e0" i]) {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  :is([fill="#d9d9d9" i], [fill="#e0e0e0" i]) {
   fill: var(--map-block, #d9d9d9);
 }
 
-.map-canvas-container.has-theme :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [fill="#b9b9be" i] {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  [fill="#b9b9be" i] {
   fill: var(--map-road, #b9b9be);
 }
 
 /* Stationnements : couleur des rues adoucie vers le sol */
-.map-canvas-container.has-theme #momo-zoomed-inset-layer [fill="#c2c2c2" i] {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  [fill="#c2c2c2" i] {
   fill: color-mix(in srgb, var(--map-road, #b9b9be) 45%, var(--map-ground, #ffffff));
 }
 
-.map-canvas-container.has-theme :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) :is([stroke="#b9b9be" i], [stroke="#c2c2c2" i]) {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  :is([stroke="#b9b9be" i], [stroke="#c2c2c2" i]) {
   stroke: var(--map-road, #b9b9be);
 }
 
-.map-canvas-container.has-theme #momo-unzoomed-layer [stroke="#646464" i] {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  [stroke="#646464" i] {
   stroke: var(--map-road-outline, #646464);
 }
 
-.map-canvas-container.has-theme :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [fill="#358838" i] {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  [fill="#358838" i] {
   fill: var(--map-green, #358838);
 }
 
-.map-canvas-container.has-theme #momo-zoomed-inset-layer [stroke="#358838" i] {
+.map-canvas-container.has-theme
+  :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer, #momo-building-rooms-wrapper)
+  [stroke="#358838" i] {
   stroke: var(--map-green, #358838);
+}
+
+/* Silhouette du bâtiment injectée dans le calque zoomé (voir MapCanvas.jsx) */
+.map-canvas-container.has-theme .momo-building-silhouette {
+  fill: color-mix(in srgb, var(--map-block, #303030) 68%, var(--map-road-outline, #646464));
+}
+
+/* --- Locaux (niveau 3) ---
+   Chaque type de local conserve sa teinte d'origine (locaux, escaliers, toilettes) :
+   le thème mélange cette teinte à sa couleur de blocs au lieu de l'écraser. Les types
+   restent donc distinguables même avec un thème très coloré, et les couleurs du SVG
+   d'origine restent la référence quand aucun thème n'est équipé. */
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-type="classroom"] {
+  --room-hue: #303030;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-type="stairs"] {
+  --room-hue: #a76e00;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-type="wc-m"] {
+  --room-hue: #0e0cdf;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-type="wc-f"] {
+  --room-hue: #ff00f7;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper #momo-rooms-vectors [data-name] {
+  fill: color-mix(in srgb, var(--room-hue, #303030) 78%, var(--map-block, #d9d9d9));
+  stroke: var(--map-road, #b5b5b5);
+}
+
+/* Escaliers et toilettes gardent un contour plus marqué que les locaux. */
+.map-canvas-container.has-theme
+  #momo-building-rooms-wrapper
+  #momo-rooms-vectors
+  :is([data-type="stairs"], [data-type="wc-m"], [data-type="wc-f"]) {
+  stroke: color-mix(in srgb, var(--map-road-outline, #646464) 70%, #000000);
+}
+
+/* Survol : la couleur principale du thème remplace le vert codé en dur. */
+.map-canvas-container.has-theme
+  #momo-building-rooms-wrapper
+  #momo-rooms-vectors
+  [data-name]:hover {
+  stroke: var(--map-accent, #10b981);
+}
+
+/* --- Pins de portes (niveau 3) ---
+   Même principe : la teinte de catégorie (ailes, escaliers, toilettes) reste dominante. */
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="wing-green"] {
+  --pin-hue: var(--map-green, #4ade80);
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="wing-yellow"] {
+  --pin-hue: #facc15;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="wing-cyan"] {
+  --pin-hue: #22d3ee;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="stairs"] {
+  --pin-hue: #f97316;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="wc-m"] {
+  --pin-hue: #2563eb;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="wc-f"] {
+  --pin-hue: #d946ef;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper [data-pin-category="other"] {
+  --pin-hue: #cbd5e1;
+}
+
+.map-canvas-container.has-theme #momo-building-rooms-wrapper #momo-pins-layer [data-pin-id] {
+  fill: color-mix(in srgb, var(--pin-hue, #cbd5e1) 82%, var(--map-block, #d9d9d9));
+  stroke: var(--map-ground, #ffffff);
+}
+
+.map-canvas-container.has-theme
+  #momo-building-rooms-wrapper
+  #momo-pins-layer
+  [data-pin-id]:hover {
+  stroke: var(--map-accent, #111827);
+}
+
+/* Couloir de circulation : couleur principale du thème, renforcée pour rester lisible. */
+.map-canvas-container.has-theme #momo-corridor-path-layer path {
+  stroke: var(--map-accent-strong, #2a74fd);
+}
+
+/* --- Noms des locaux (niveau 4) ---
+   Remplissage et contour suivent la luminosité du sol du thème pour rester lisibles. */
+.map-canvas-container.has-theme .momo-room-label-text {
+  fill: var(--map-label-fill, #ffffff);
+  stroke: var(--map-label-stroke, #111827);
+}
+
+.map-canvas-container.has-theme .momo-room-label-group.is-highlighted .momo-room-label-text {
+  fill: var(--map-label-fill, #ecfdf5);
+  stroke: var(--map-accent, #065f46);
+}
+
+/* --- Itinéraire et surbrillances (tous les niveaux) --- */
+.map-canvas-container.has-theme .momo-route-line {
+  stroke: var(--map-accent-strong, #379fd8);
+}
+
+.map-canvas-container.has-theme .momo-route-marker--start {
+  fill: var(--map-accent-strong, #379fd8);
+}
+
+.map-canvas-container.has-theme .momo-route-marker--end {
+  fill: var(--map-green, #44b949);
+}
+
+.map-canvas-container.has-theme .momo-room-highlight:not(.is-selected) {
+  fill: color-mix(in srgb, var(--map-accent, #10b981) 28%, transparent);
+  stroke: var(--map-accent, #10b981);
+}
+
+.map-canvas-container.has-theme .momo-room-highlight.is-selected {
+  fill: color-mix(in srgb, var(--map-accent, #1e6b37) 38%, transparent);
+  stroke: var(--map-accent, #16a34a);
 }
 
 /* Thème animé : le local sélectionné et l'arrivée du trajet « respirent » doucement.
