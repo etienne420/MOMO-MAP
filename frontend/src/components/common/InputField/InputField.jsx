@@ -14,6 +14,11 @@ export default function InputField({
   helperText,
   rightElement,
   autoComplete,
+  inputMode,
+  maxLength,
+  autoCapitalize,
+  autoCorrect,
+  spellCheck,
   required = false,
   className = '',
 }) {
@@ -36,6 +41,11 @@ export default function InputField({
           onBlur={onBlur}
           placeholder={placeholder}
           autoComplete={autoComplete}
+          inputMode={inputMode}
+          maxLength={maxLength}
+          autoCapitalize={autoCapitalize}
+          autoCorrect={autoCorrect}
+          spellCheck={spellCheck}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-error` : helperText ? `${id}-helper` : undefined}
           className={`input-field__input ${rightElement ? 'input-field__input--has-right' : ''}`}

@@ -5,6 +5,8 @@
 export function isValidEmailFormat(email) {
   if (!email || typeof email !== 'string') return false
   const clean = email.trim().toLowerCase()
+  // Longueur maximale d'une adresse courriel (RFC 5321), alignée avec le backend.
+  if (clean.length > 254) return false
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
   return emailRegex.test(clean)
 }

@@ -142,13 +142,18 @@ export default function LoginForm({
               <InputField
                 id="signup-email"
                 name="email"
-                type="text"
+                type="email"
                 label="Adresse courriel"
                 placeholder="prenom.nom@cmontmorency.qc.ca"
                 value={formData.email}
                 onChange={handleChange}
                 error={errors.email}
                 autoComplete="email"
+                inputMode="email"
+                maxLength={254}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
               />
 
