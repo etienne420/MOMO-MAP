@@ -42,6 +42,15 @@
   --color-border-soft: #e5e7eb;
   --color-divider: #f1f5f9;
 
+  /* Surfaces vitrées des panneaux posés sur la carte (basculent avec le mode sombre) */
+  --color-glass-strong: rgba(255, 255, 255, 0.76);
+  --color-glass-soft: rgba(255, 255, 255, 0.48);
+  --color-glass-solid: rgba(255, 255, 255, 0.82);
+  --color-glass-border: rgba(255, 255, 255, 0.8);
+  --color-glass-inset: rgba(255, 255, 255, 0.92);
+  --color-glass-hover-strong: rgba(255, 255, 255, 0.88);
+  --color-glass-hover-soft: rgba(255, 255, 255, 0.62);
+
   --color-error: #ef4444;
   --color-error-bg: #fef2f2;
   --color-success: #10b981;
@@ -93,6 +102,14 @@
   --color-surface-muted: #232a3a;
   --color-dark-btn: #2b3446;
   --color-dark-btn-hover: #3a465e;
+
+  --color-glass-strong: rgba(26, 31, 43, 0.88);
+  --color-glass-soft: rgba(26, 31, 43, 0.66);
+  --color-glass-solid: rgba(31, 38, 52, 0.92);
+  --color-glass-border: rgba(90, 100, 120, 0.5);
+  --color-glass-inset: rgba(255, 255, 255, 0.07);
+  --color-glass-hover-strong: rgba(35, 42, 58, 0.95);
+  --color-glass-hover-soft: rgba(35, 42, 58, 0.76);
 
   --color-text-title: #f1f5f9;
   --color-text-body: #cbd5e1;
