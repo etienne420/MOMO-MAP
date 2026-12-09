@@ -605,7 +605,7 @@ export default function MapPage() {
           {/* Bas : barre d'outils + panneau des commodités */}
           <div ref={mobileBottomRef} className="map-mobile-bottom">
             {/* Local sélectionné : badge flottant au-dessus de la barre d'outils */}
-            {selectedRoomId && (
+            {selectedRoomId && !pickingField && (
               <div className="map-mobile-selected" role="status" aria-live="polite">
                 <span className="map-mobile-selected__dot" aria-hidden="true" />
                 <span className="map-mobile-selected__text">

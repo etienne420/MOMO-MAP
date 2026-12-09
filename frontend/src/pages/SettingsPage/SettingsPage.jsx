@@ -15,6 +15,8 @@ import {
   setMotionBlurSetting,
   getPerformanceModeSetting,
   setPerformanceModeSetting,
+  getClearInputsOnRouteEraseSetting,
+  setClearInputsOnRouteEraseSetting,
 } from '../../utils/displaySettings'
 import './SettingsPage.css'
 
@@ -37,6 +39,9 @@ export default function SettingsPage() {
   const [status, setStatus] = useState('')
   const [motionBlur, setMotionBlur] = useState(() => getMotionBlurSetting())
   const [performanceMode, setPerformanceMode] = useState(() => getPerformanceModeSetting())
+  const [clearInputsOnErase, setClearInputsOnErase] = useState(() =>
+    getClearInputsOnRouteEraseSetting(),
+  )
 
   const changeMotionBlur = (value) => {
     setMotionBlur(setMotionBlurSetting(value))
@@ -162,6 +167,19 @@ export default function SettingsPage() {
             type="checkbox"
             checked={performanceMode}
             onChange={() => setPerformanceMode(setPerformanceModeSetting(!performanceMode))}
+          />
+        </label>
+        <label className="settings-row">
+          <span>
+            Vider les champs en effaçant le trajet
+            <small className="settings-row__hint">Efface Départ et Destination avec le bouton d'effacement</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={clearInputsOnErase}
+            onChange={() =>
+              setClearInputsOnErase(setClearInputsOnRouteEraseSetting(!clearInputsOnErase))
+            }
           />
         </label>
         <label className="settings-row settings-row--slider">

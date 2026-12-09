@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { findRoute, findRouteFromPoint, resolveRoom } from '../../../utils/routing'
+import { getClearInputsOnRouteEraseSetting } from '../../../utils/displaySettings'
 import './RoutePanel.css'
 
 function CursorPickIcon() {
@@ -63,6 +64,10 @@ export default function RoutePanel({
   const clearRoute = () => {
     setStatus(null)
     setHasRoute(false)
+    if (getClearInputsOnRouteEraseSetting()) {
+      setDepart('')
+      setDestination('')
+    }
     onRouteChange?.(null)
   }
 
