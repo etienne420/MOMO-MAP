@@ -63,8 +63,6 @@ export function applyUiTheme(theme) {
 
   if (!primary) {
     UI_VARS.forEach((name) => root.style.removeProperty(name))
-    root.removeAttribute('data-theme')
-    root.removeAttribute('data-theme-mode')
   } else {
     root.style.setProperty('--color-primary', primary)
     root.style.setProperty(
@@ -88,9 +86,15 @@ export function applyUiTheme(theme) {
     root.style.setProperty('--color-primary-ring', `color-mix(in srgb, ${primary} 15%, transparent)`)
     root.style.setProperty('--color-border-focus', primary)
     root.style.setProperty('--color-dark-btn-hover', primary)
-    root.setAttribute('data-theme', theme?.nom ? String(theme.nom) : 'custom')
+  }
+
+  if (theme && typeof theme === 'object') {
+    root.setAttribute('data-theme', theme.nom ? String(theme.nom) : 'custom')
     // Bascule les surfaces/textes clairs vers leur variante sombre (voir variables.css)
     root.setAttribute('data-theme-mode', isDark ? 'dark' : 'light')
+  } else {
+    root.removeAttribute('data-theme')
+    root.removeAttribute('data-theme-mode')
   }
 
   try {

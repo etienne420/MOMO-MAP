@@ -64,8 +64,9 @@ export default function MapPage() {
   const isMobile = useMediaQuery(MOBILE_QUERY)
   const [isSheetOpen, setIsSheetOpen] = useState(true)
 
-  // Position GPS + gyroscope révélés automatiquement une fois l'utilisateur connecté (mobile uniquement)
-  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && isMobile })
+  // Position GPS + gyroscope activés uniquement lorsque l'utilisateur clique sur le bouton de localisation (mobile uniquement)
+  const [locationRequested, setLocationRequested] = useState(false)
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && isMobile && locationRequested })
   // Bouton « Ma position » à 3 états, comme Google Maps : 'off' -> 'follow' -> 'compass'
   const [followMode, setFollowMode] = useState('off')
 
@@ -412,6 +413,7 @@ export default function MapPage() {
       return
     }
     if (followMode === 'off' || !userPosition) {
+      if (!locationRequested) setLocationRequested(true)
       const updated = await refreshLocation()
       const targetPos = updated?.position || userPosition
       if (targetPos) {
@@ -426,7 +428,7 @@ export default function MapPage() {
       return
     }
     setFollowMode('follow')
-  }, [isLoggedIn, isMobile, refreshLocation, userPosition, followMode, userHasHeading])
+  }, [isLoggedIn, isMobile, locationRequested, refreshLocation, userPosition, followMode, userHasHeading])
 
   const devToggle = isDevMode && (
     <button

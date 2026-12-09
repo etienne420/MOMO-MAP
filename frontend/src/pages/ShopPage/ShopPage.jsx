@@ -93,17 +93,62 @@ export default function ShopPage() {
   const renderCard = (kind, item) => {
     const isOwned = owned(kind, item._id)
     const isEquipped = equipped(kind, item._id)
+    const isTheme = kind === 'theme'
+    const swatches = isTheme
+      ? [
+          item.backgroundColor,
+          item.gridColor,
+          item.greenColor,
+          item.primaryColor,
+        ].filter(Boolean)
+      : []
+
     return (
-      <article key={item._id} className="shop-card">
-        <div
-          className="shop-card__image"
-          style={{ backgroundImage: `url("${item.image}")` }}
-        />
-        <div className="shop-card__heading">
-          <h3 className="shop-card__name">{item.nom}</h3>
+      <article
+        key={item._id}
+        className={`shop-card shop-card--${kind} ${isEquipped ? 'is-equipped' : ''}`}
+      >
+        <div className="shop-card__media">
+          {isTheme ? (
+            <img
+              className="shop-card__img"
+              src={item.image}
+              alt={item.nom}
+              loading="lazy"
+            />
+          ) : (
+            <div className="shop-card__avatar-stage">
+              <div className="shop-card__avatar-ring">
+                <img
+                  className="shop-card__avatar-img"
+                  src={item.image}
+                  alt={item.nom}
+                  loading="lazy"
+                />
+              </div>
+            </div>
+          )}
+
+          {swatches.length > 0 && (
+            <div className="shop-card__swatches" aria-hidden="true">
+              {swatches.map((color, idx) => (
+                <span
+                  key={`${item._id}-swatch-${idx}`}
+                  className="shop-card__swatch"
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+          )}
+
           {isEquipped && <span className="shop-card__badge">Équipé</span>}
+
+          <div className="shop-card__fade">
+            <h3 className="shop-card__name">{item.nom}</h3>
+            <span className="shop-card__price">{item.prix} jetons</span>
+          </div>
         </div>
-        <p className="shop-card__price">{item.prix} jetons</p>
+
         {isEquipped ? (
           <button
             className="shop-card__btn is-equipped"

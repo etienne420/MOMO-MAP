@@ -6,12 +6,12 @@
 export const MAP_WORLD_WIDTH = 5483
 export const MAP_WORLD_HEIGHT = 4446
 
-// Angle de rotation de MAP-FINAL.svg par rapport au Nord vrai (Google Earth Nord en haut).
-// Mesuré sur l'axe du terrain de football (35.55° SVG vs 56.96° Google Earth = -21.41°)
-// et l'axe du pavillon nord (-24.02° SVG vs -2.6° Google Earth = -21.42°).
-// Signe négatif = la carte SVG est tournée de 21.4° dans le sens anti-horaire par rapport au Nord vrai.
-// Ainsi, le Nord vrai (0°) pointe vers -21.4° (haut-gauche) sur la carte non tournée.
-export const MAP_ROTATION_FROM_NORTH_DEG = -21.4
+// Angle de rotation de MAP-FINAL.svg par rapport au Nord vrai (Google Maps Nord en haut).
+// Calibré sur les locaux B-3369 (45°33'35.3"N 73°43'05.7"W) et A-3941 (45°33'37.6"N 73°43'12.1"W),
+// et validé sur B-3491, A-3141 et C-3692.
+// La carte SVG est tournée d'environ 159.64° dans le sens horaire par rapport au Nord vrai
+// (l'Ouest pointe vers la droite et le Nord vers le bas-droite).
+export const MAP_ROTATION_FROM_NORTH_DEG = 159.64
 
 // Déclinaison magnétique à Laval (degrés, négatif = Ouest) : la boussole des téléphones
 // indique le Nord MAGNÉTIQUE, environ 13-14° à l'ouest du Nord vrai dans la région de Montréal.
@@ -22,14 +22,13 @@ export const MAGNETIC_DECLINATION_DEG = -13.6
 // Rotation caméra à appliquer pour orienter la carte avec le Nord vrai exactement vers le haut.
 export const CAMERA_TRUE_NORTH_ROTATION_DEG = -MAP_ROTATION_FROM_NORTH_DEG
 
-// Point d'ancrage calibré sur le local B-3369 (45°33'35.3"N 73°43'05.7"W).
-export const CAMPUS_ANCHOR_LAT = 45.559805555555556
-export const CAMPUS_ANCHOR_LNG = -73.71825
-export const CAMPUS_ANCHOR_SVG = Object.freeze({ x: 2532.49, y: 2227.86 })
+// Point d'ancrage calibré sur le centroïde de B-3369 et A-3941.
+export const CAMPUS_ANCHOR_LAT = 45.560125
+export const CAMPUS_ANCHOR_LNG = -73.7191388889
+export const CAMPUS_ANCHOR_SVG = Object.freeze({ x: 2945.2, y: 2277.155 })
 
-// Échelle vérifiée entre MAP-FINAL.svg et le terrain réel :
-// largeur du collège (~1450 u / ~263 m) et longueur du terrain synthétique (~880 u / ~160 m) -> 5.5 u/m.
-export const SVG_UNITS_PER_METER = 5.5
+// Échelle calibrée sur la distance réelle entre B-3369 et A-3941 (~155.8 m pour 831.3 u SVG).
+export const SVG_UNITS_PER_METER = 5.3373
 
 const DEG_TO_RAD = Math.PI / 180
 const RAD_TO_DEG = 180 / Math.PI

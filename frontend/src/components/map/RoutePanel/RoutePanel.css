@@ -1,17 +1,17 @@
 .route-card {
   width: 248px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.48) 100%);
+  background: var(--glass-bg, linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.48) 100%));
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.8));
   padding: 16px 14px 16px 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 1px 1px var(--glass-inset, rgba(255, 255, 255, 0.92)),
     inset 0 -1px 1px rgba(15, 23, 42, 0.05),
     0 12px 32px -6px rgba(15, 23, 42, 0.14),
     0 4px 12px -2px rgba(15, 23, 42, 0.05);
@@ -38,7 +38,7 @@
   height: 40px;
   padding: 0 34px 0 12px;
   box-sizing: border-box;
-  background-color: rgba(255, 255, 255, 0.78);
+  background-color: var(--glass-input-bg, rgba(255, 255, 255, 0.78));
   border: 1px solid var(--color-border-soft, #e5e7eb);
   border-radius: 12px;
   font-family: inherit;
