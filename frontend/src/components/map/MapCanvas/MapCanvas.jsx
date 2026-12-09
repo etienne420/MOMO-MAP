@@ -667,6 +667,15 @@ export default function MapCanvas({
     if (routePinRef.current) {
       routePinRef.current.setAttribute('transform', Math.abs(r) > 0.001 ? `rotate(${-r})` : '')
     }
+    // Estompe les ombres 3D en temps réel (0.24 -> 0) pendant le zoom vers la vue campus
+    if (containerRef.current && minZoomRef.current > 0) {
+      const minZ = minZoomRef.current
+      const vp = viewportSizeRef.current
+      const insetCoverZ = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
+      const span = Math.max(0.01, insetCoverZ - minZ)
+      const t = Math.max(0, Math.min(1, (z - minZ) / span))
+      containerRef.current.style.setProperty('--map-shadow-opacity', (0.24 * (1 - t)).toFixed(3))
+    }
   }, [])
 
   // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
@@ -763,6 +772,12 @@ export default function MapCanvas({
       const minZ = minZoomRef.current
       if (minZ > 0) {
         containerRef.current.setAttribute('data-relative-zoom', (z / minZ).toFixed(2))
+        const vp = viewportSizeRef.current
+        const insetCoverZ = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
+        const span = Math.max(0.01, insetCoverZ - minZ)
+        const t = Math.max(0, Math.min(1, (z - minZ) / span))
+        const shadowOpacity = Math.max(0, 0.24 * (1 - t))
+        containerRef.current.style.setProperty('--map-shadow-opacity', shadowOpacity.toFixed(3))
       }
       if (stage !== undefined) {
         containerRef.current.setAttribute('data-zoom-stage', String(stage))

@@ -54,8 +54,9 @@
 
 /* DOLL 1: Unzoomed Outer Map */
 .momo-layer--unzoomed {
-  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   opacity: 1;
+  visibility: visible;
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
 }
 
 /* Contraste moderne sur la carte extérieure */
@@ -67,26 +68,33 @@
   fill: #64748b;
 }
 
+/* Les ombres 3D s'estompent progressivement jusqu'à 0 en zoomant */
+:is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [data-vector-shadow="true"] {
+  opacity: var(--map-shadow-opacity, 0.24) !important;
+}
+
 .momo-layer--unzoomed.is-covered {
-  display: none;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.35s;
 }
 
 /* DOLL 2: Zoomed Campus Inset Map */
 .momo-layer--zoomed-inset {
-  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
 }
 
 .momo-layer--zoomed-inset.is-closed {
-  display: none;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.35s;
 }
 
 .momo-layer--zoomed-inset.is-open {
-  display: inline;
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
 }
 

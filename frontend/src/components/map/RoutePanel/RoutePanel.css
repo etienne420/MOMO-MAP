@@ -141,6 +141,18 @@
   color: var(--color-error, #ef4444);
 }
 
+.route-card__status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.route-card__eta {
+  color: #0b3466;
+  font-weight: 700;
+  font-size: 12px;
+}
+
 .route-card__clear-btn {
   background: transparent;
   border: none;
