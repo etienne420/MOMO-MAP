@@ -67,10 +67,9 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     requiresIosSensorPermission(),
   )
 
-  // Position et cap animés, diffusés à chaque image (point bleu, caméra qui suit)
-  const storeRef = useRef(null)
-  if (!storeRef.current) storeRef.current = createLocationStore()
-  const store = storeRef.current
+  // Position et cap animés, diffusés à chaque image (point bleu, caméra qui suit).
+  // Créé une seule fois via un initialisateur paresseux (pas de re-création à chaque rendu).
+  const [store] = useState(() => createLocationStore())
 
   const filterRef = useRef(null)
   const offCampusOriginRef = useRef(null)

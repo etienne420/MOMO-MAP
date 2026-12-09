@@ -13,5 +13,8 @@ export default defineConfig(({ mode }) => {
     define: {
       'import.meta.env.MODE_DEV': JSON.stringify(env.MODE_DEV ?? process.env.MODE_DEV ?? ''),
     },
+    test: {
+      environment: 'jsdom',
+    },
   }
 })

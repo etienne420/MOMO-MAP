@@ -11,12 +11,12 @@ Le formulaire React utilise l’API d’authentification du backend.
 3. Lancez le backend depuis `backend` avec `npm run dev`, puis le frontend depuis
    `frontend` avec `npm run dev`.
 
-Le backend fournit `POST /auth/register` (champs `username`, `email`, `password`)
-et `POST /auth/login` (champs `username` ou courriel, et `password`). Les deux
-routes renvoient `{ "token": "..." }`, un JWT signé qui expire après une heure et
-contient le rôle enregistré pour le compte. Tout nouveau compte reçoit le rôle
-`user`; un champ `role` envoyé à l’inscription est ignoré. Pour promouvoir un
-compte, modifiez manuellement son champ `role` dans MongoDB à `admin`.
+Le backend fournit `POST /api/users/register` (champs `username`, `email`, `password`)
+et `POST /api/users/login` (champs `username` ou courriel, et `password`). Les deux
+routes renvoient `{ "token": "...", "accessToken": "...", "user": { ... } }`, un JWT
+signé qui expire après une heure et contient le rôle enregistré pour le compte. Tout
+nouveau compte reçoit le rôle `user`; un champ `role` envoyé à l'inscription est ignoré.
+Pour promouvoir un compte, modifiez manuellement son champ `role` dans MongoDB à `admin`.
 
 Les routes protégées doivent utiliser `authenticateToken` puis `authorizeRoles`
 depuis `backend/middleware/auth.js`, par exemple
@@ -38,7 +38,7 @@ l’interface. Le serveur doit attribuer le rôle lors de la création du compte
 vérifier le jeton et autoriser chaque opération protégée. Ne faites jamais confiance
 au rôle lu côté client pour protéger une route ou une donnée.
 
-Le backend hache les mots de passe avec scrypt et un sel aléatoire avant leur
+Le backend hache les mots de passe avec bcrypt et un sel aléatoire avant leur
 enregistrement. À la connexion, il vérifie le mot de passe avec le même algorithme.
 Ne stockez jamais les mots de passe en clair et ne les
 pré-hachez pas dans le client : un hachage client réutilisable pourrait servir de

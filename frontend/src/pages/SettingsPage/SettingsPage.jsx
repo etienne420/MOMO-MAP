@@ -9,6 +9,7 @@ import {
   setDevModeSetting,
   getDevViewSettings,
   setDevViewSettings,
+  resolveDevSettings,
 } from '../../services/auth'
 import {
   getMotionBlurSetting,
@@ -52,37 +53,8 @@ export default function SettingsPage() {
         const adminRole = u.role === 'admin' || getSessionRole() === 'admin'
         setIsAdmin(adminRole)
         if (u.settings) {
-          const cachedView = getDevViewSettings()
-          const merged = {
-            ...u.settings,
-            devMode: adminRole ? Boolean(u.settings.devMode) : false,
-            devViewPath: adminRole
-              ? typeof u.settings.devViewPath === 'boolean'
-                ? u.settings.devViewPath
-                : cachedView.devViewPath
-              : false,
-            devViewDoors: adminRole
-              ? typeof u.settings.devViewDoors === 'boolean'
-                ? u.settings.devViewDoors
-                : cachedView.devViewDoors
-              : false,
-            devViewNames: adminRole
-              ? typeof u.settings.devViewNames === 'boolean'
-                ? u.settings.devViewNames
-                : cachedView.devViewNames
-              : true,
-          }
-          if (adminRole) {
-            if (typeof u.settings.devMode === 'boolean') {
-              setDevModeSetting(u.settings.devMode)
-            }
-            setDevViewSettings({
-              devViewPath: merged.devViewPath,
-              devViewDoors: merged.devViewDoors,
-              devViewNames: merged.devViewNames,
-            })
-          }
-          setSettings((prev) => ({ ...prev, ...merged }))
+          const dev = resolveDevSettings(u.settings, adminRole)
+          setSettings((prev) => ({ ...prev, ...u.settings, ...dev }))
         }
       })
       .catch((e) => setStatus(e.message))

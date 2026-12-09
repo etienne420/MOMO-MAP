@@ -1,5 +1,9 @@
 import { body, param, validationResult } from "express-validator";
 import mongoose from "mongoose";
+import { isInstitutionalEmail } from "../utils/auth.js";
+
+// Ré-exporté pour les tests et la compatibilité des importeurs existants.
+export { isInstitutionalEmail };
 
 /**
  * Middleware qui intercepte les erreurs générées par express-validator
@@ -16,19 +20,6 @@ export function handleValidationErrors(req, res, next) {
     });
   }
   next();
-}
-
-/**
- * Vérifie si une adresse courriel appartient au domaine institutionnel du Cégep Montmorency.
- */
-export function isInstitutionalEmail(email) {
-  if (typeof email !== "string") return false;
-  const cleanEmail = email.trim().toLowerCase();
-  const atIndex = cleanEmail.lastIndexOf("@");
-  if (atIndex === -1) return false;
-
-  const domain = cleanEmail.slice(atIndex + 1);
-  return domain === "cmontmorency.qc.ca" || domain.endsWith(".cmontmorency.qc.ca");
 }
 
 // ============================================================================
