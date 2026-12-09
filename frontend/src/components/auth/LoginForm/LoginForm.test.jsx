@@ -48,7 +48,7 @@ describe('LoginForm — connexion', () => {
   it('refuse un mot de passe de moins de 3 caractères', () => {
     renderForm('signin')
     fill(/nom d'utilisateur/i, 'jdoe')
-    fill(/mot de passe/i, 'ab')
+    fill(/^mot de passe/i, 'ab')
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
 
     expect(screen.getByText('Le mot de passe doit contenir au moins 3 caractères.')).toBeTruthy()
@@ -68,7 +68,7 @@ describe('LoginForm — connexion', () => {
     signIn.mockResolvedValue({ token: 'x' })
     const { onSubmitSuccess } = renderForm('signin')
     fill(/nom d'utilisateur/i, '  jdoe  ')
-    fill(/mot de passe/i, 'secret123')
+    fill(/^mot de passe/i, 'secret123')
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
 
     expect(await screen.findByText('Connexion réussie ! Bienvenue sur MOMO-MAP.')).toBeTruthy()
@@ -80,7 +80,7 @@ describe('LoginForm — connexion', () => {
     signIn.mockRejectedValue(new Error('Identifiants invalides.'))
     const { onSubmitSuccess } = renderForm('signin')
     fill(/nom d'utilisateur/i, 'jdoe')
-    fill(/mot de passe/i, 'mauvais')
+    fill(/^mot de passe/i, 'mauvais')
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
 
     expect(await screen.findByText('Identifiants invalides.')).toBeTruthy()
@@ -89,7 +89,7 @@ describe('LoginForm — connexion', () => {
 
   it('affiche ou masque le mot de passe', () => {
     renderForm('signin')
-    const password = screen.getByLabelText(/mot de passe/i)
+    const password = screen.getByLabelText(/^mot de passe/i)
     expect(password.getAttribute('type')).toBe('password')
 
     fireEvent.click(screen.getByRole('button', { name: 'Afficher le mot de passe' }))
@@ -111,7 +111,7 @@ describe('LoginForm — inscription', () => {
     renderForm('signup')
     fill(/nom d'utilisateur/i, 'jdoe')
     fill(/courriel/i, 'jdoe@gmail.com')
-    fill(/mot de passe/i, 'motdepasse123')
+    fill(/^mot de passe/i, 'motdepasse123')
     fireEvent.click(screen.getByRole('button', { name: "S'inscrire" }))
 
     expect(screen.getByText('Veuillez utiliser une adresse courriel du Cégep Montmorency.')).toBeTruthy()
@@ -122,7 +122,7 @@ describe('LoginForm — inscription', () => {
     renderForm('signup')
     fill(/nom d'utilisateur/i, 'jd')
     fill(/courriel/i, 'jdoe@cmontmorency.qc.ca')
-    fill(/mot de passe/i, 'ab')
+    fill(/^mot de passe/i, 'ab')
     fireEvent.click(screen.getByRole('button', { name: "S'inscrire" }))
 
     expect(screen.getByText("Le nom d'utilisateur doit contenir au moins 3 caractères.")).toBeTruthy()
@@ -135,7 +135,7 @@ describe('LoginForm — inscription', () => {
     const { onSubmitSuccess } = renderForm('signup')
     fill(/nom d'utilisateur/i, ' jdoe ')
     fill(/courriel/i, ' jdoe@cmontmorency.qc.ca ')
-    fill(/mot de passe/i, 'motdepasse123')
+    fill(/^mot de passe/i, 'motdepasse123')
     fireEvent.click(screen.getByRole('button', { name: "S'inscrire" }))
 
     expect(await screen.findByText('Compte créé avec succès ! Bienvenue sur MOMO-MAP.')).toBeTruthy()
