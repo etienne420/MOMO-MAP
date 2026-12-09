@@ -197,13 +197,16 @@ function buildLayeredMainSvg(rawFinalSvg) {
   // Safeguard against any remaining blur filters so zoomed pan/zoom stays 60fps
   const cleanedUnzoomed = rawUnzoomed.replace(/\s*filter="url\(#filter\d+_d_120_7893\)"/g, '')
   const cleanedBase = insetPart.replace(/\s*filter="url\(#filter\d+_d_120_7893\)"/g, '')
+  // Inclut le bloc des stationnements (#C2C2C2) de la vue zoomée dans la vue dézoomée
+  const parkingStart = cleanedBase.indexOf('<g><g transform="translate(14, -23)"')
+  const parkingMarkup = parkingStart !== -1 ? cleanedBase.slice(parkingStart) : ''
   const buildingSilhouette = momoRoomsData.buildingOutlineD
-    ? `<path class="momo-building-silhouette" d="${momoRoomsData.buildingOutlineD}" fill="#303030" fill-opacity="0.72" stroke="black" stroke-width="3.3814" />`
+    ? `<path class="momo-building-silhouette" d="${momoRoomsData.buildingOutlineD}" fill="#eaeaea" fill-opacity="1" stroke="#a3a3a3" stroke-width="3.3814" />`
     : ''
   const cleanedDefs = rawDefsPart.replace(/<filter\b[^>]*>[\s\S]*?<\/filter>/gi, '')
 
   return {
-    unzoomedMarkup: deduplicatePaths(cleanedUnzoomed) + outerBorder,
+    unzoomedMarkup: deduplicatePaths(cleanedUnzoomed) + parkingMarkup + outerBorder,
     baseZoomedMarkup: deduplicatePaths(cleanedBase) + buildingSilhouette,
     roomsMarkup: roomsGroup,
     defsMarkup: cleanedDefs,
@@ -698,6 +701,15 @@ export default function MapCanvas({
     if (routePinRef.current) {
       routePinRef.current.setAttribute('transform', Math.abs(r) > 0.001 ? `rotate(${-r})` : '')
     }
+    // Estompe les ombres 3D en temps réel (0.24 -> 0) pendant le zoom vers la vue campus
+    if (containerRef.current && minZoomRef.current > 0) {
+      const minZ = minZoomRef.current
+      const vp = viewportSizeRef.current
+      const insetCoverZ = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
+      const span = Math.max(0.01, insetCoverZ - minZ)
+      const t = Math.max(0, Math.min(1, (z - minZ) / span))
+      containerRef.current.style.setProperty('--map-shadow-opacity', (0.24 * (1 - t)).toFixed(3))
+    }
   }, [])
 
   // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
@@ -786,6 +798,12 @@ export default function MapCanvas({
       const minZ = minZoomRef.current
       if (minZ > 0) {
         containerRef.current.setAttribute('data-relative-zoom', (z / minZ).toFixed(2))
+        const vp = viewportSizeRef.current
+        const insetCoverZ = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
+        const span = Math.max(0.01, insetCoverZ - minZ)
+        const t = Math.max(0, Math.min(1, (z - minZ) / span))
+        const shadowOpacity = Math.max(0, 0.24 * (1 - t))
+        containerRef.current.style.setProperty('--map-shadow-opacity', shadowOpacity.toFixed(3))
       }
       if (stage !== undefined) {
         containerRef.current.setAttribute('data-zoom-stage', String(stage))

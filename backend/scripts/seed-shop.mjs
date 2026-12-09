@@ -36,20 +36,33 @@ function themeThumb({ ground, blocks, roads, outline, green, primary }) {
   return svgDataUri(svg);
 }
 
-// Mascotte « Momo » déclinée en plusieurs coloris.
+// Mascotte « Momo » en portrait stylisé (tête, buste, écouteurs/antenne et reflets).
 function avatarSvg({ bg, body, accent }) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs>
+  <radialGradient id="g" cx="50%" cy="35%" r="65%">
+    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+    <stop offset="100%" stop-color="${bg}" stop-opacity="1"/>
+  </radialGradient>
+</defs>
 <rect width="256" height="256" rx="52" fill="${bg}"/>
-<circle cx="128" cy="22" r="9" fill="${accent}"/>
-<rect x="124" y="24" width="8" height="24" rx="4" fill="${accent}"/>
-<circle cx="128" cy="112" r="66" fill="${body}"/>
-<circle cx="104" cy="104" r="11" fill="#0f172a"/>
-<circle cx="152" cy="104" r="11" fill="#0f172a"/>
-<circle cx="100.5" cy="99.5" r="3.5" fill="#ffffff"/>
-<circle cx="148.5" cy="99.5" r="3.5" fill="#ffffff"/>
-<path d="M101 132 q27 23 54 0" fill="none" stroke="#0f172a" stroke-width="8" stroke-linecap="round"/>
-<circle cx="78" cy="134" r="11" fill="${accent}" opacity="0.5"/>
-<circle cx="178" cy="134" r="11" fill="${accent}" opacity="0.5"/>
+<rect width="256" height="256" rx="52" fill="url(#g)"/>
+<circle cx="128" cy="128" r="110" fill="${accent}" opacity="0.14"/>
+<path d="M52 246 c8-52 38-76 76-76 s68 24 76 76z" fill="${body}"/>
+<path d="M98 172 l30 22 l30-22" fill="none" stroke="${accent}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="48" y="92" width="18" height="44" rx="9" fill="${accent}"/>
+<rect x="190" y="92" width="18" height="44" rx="9" fill="${accent}"/>
+<circle cx="128" cy="24" r="9" fill="${accent}"/>
+<rect x="124" y="26" width="8" height="22" rx="4" fill="${accent}"/>
+<circle cx="128" cy="112" r="64" fill="${body}"/>
+<ellipse cx="106" cy="74" rx="22" ry="9" fill="#ffffff" opacity="0.18" transform="rotate(-18 106 74)"/>
+<circle cx="104" cy="108" r="11" fill="#0f172a"/>
+<circle cx="152" cy="108" r="11" fill="#0f172a"/>
+<circle cx="100.5" cy="103.5" r="3.8" fill="#ffffff"/>
+<circle cx="148.5" cy="103.5" r="3.8" fill="#ffffff"/>
+<path d="M102 134 q26 22 52 0" fill="none" stroke="#0f172a" stroke-width="8" stroke-linecap="round"/>
+<circle cx="80" cy="134" r="10" fill="${accent}" opacity="0.55"/>
+<circle cx="176" cy="134" r="10" fill="${accent}" opacity="0.55"/>
 </svg>`;
   return svgDataUri(svg);
 }

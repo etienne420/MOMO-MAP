@@ -1,5 +1,14 @@
 import React, { useState, useEffect } from 'react'
 import { findRoute, findRouteFromPoint, resolveRoom } from '../../../utils/routing'
+import { getClearInputsOnRouteEraseSetting } from '../../../utils/displaySettings'
+import { SVG_UNITS_PER_METER } from '../../../utils/geoCalibration'
+
+function formatRouteEta(lengthSvg) {
+  if (!Number.isFinite(lengthSvg) || lengthSvg <= 0) return ''
+  const meters = lengthSvg / SVG_UNITS_PER_METER
+  const minutes = Math.max(1, Math.round(meters / 75))
+  return `~${minutes} min`
+}
 import './RoutePanel.css'
 
 function CursorPickIcon() {
@@ -38,6 +47,7 @@ export default function RoutePanel({
     setStatus({
       type: 'ok',
       text: `Trajet : ${result.fromLabel || result.fromId} → ${result.toLabel || result.toId}`,
+      eta: formatRouteEta(result.length),
     })
     setHasRoute(true)
     onRouteChange?.(result)
@@ -55,6 +65,7 @@ export default function RoutePanel({
     setStatus({
       type: 'ok',
       text: `Trajet : ${result.fromLabel || result.fromId} → ${result.toLabel || result.toId}`,
+      eta: formatRouteEta(result.length),
     })
     setHasRoute(true)
     onRouteChange?.(result)
@@ -63,6 +74,10 @@ export default function RoutePanel({
   const clearRoute = () => {
     setStatus(null)
     setHasRoute(false)
+    if (getClearInputsOnRouteEraseSetting()) {
+      setDepart('')
+      setDestination('')
+    }
     onRouteChange?.(null)
   }
 
@@ -196,7 +211,10 @@ export default function RoutePanel({
           className={`route-card__status route-card__status--${status.type}`}
           role={status.type === 'error' ? 'alert' : 'status'}
         >
-          <span>{status.text}</span>
+          <div className="route-card__status-text">
+            {status.eta && <span className="route-card__eta">{status.eta}</span>}
+            <span>{status.text}</span>
+          </div>
           {hasRoute && (
             <button type="button" className="route-card__clear-btn" onClick={clearRoute}>
               Effacer

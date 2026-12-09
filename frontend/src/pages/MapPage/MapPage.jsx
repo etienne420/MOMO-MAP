@@ -62,9 +62,40 @@ export default function MapPage() {
   // Sur mobile : carte plein écran, itinéraire en haut, barre d'outils et commodités en bas
   const isMobile = useMediaQuery(MOBILE_QUERY)
   const [isSheetOpen, setIsSheetOpen] = useState(true)
+  const [isMapReady, setIsMapReady] = useState(false)
+  const [showLoader, setShowLoader] = useState(true)
 
-  // Position GPS + gyroscope révélés automatiquement une fois l'utilisateur connecté (mobile uniquement)
-  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && isMobile })
+  // Transition d'entrée/sortie fluide pendant le premier rendu du SVG
+  useEffect(() => {
+    const MIN_TRANSITION_MS = 950
+    const EXIT_DURATION_MS = 540
+    const startAt = performance.now()
+    let raf1 = 0
+    let raf2 = 0
+    let readyTimer = 0
+    let unmountTimer = 0
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        const elapsed = performance.now() - startAt
+        const remaining = Math.max(0, MIN_TRANSITION_MS - elapsed)
+        readyTimer = window.setTimeout(() => {
+          setIsMapReady(true)
+          unmountTimer = window.setTimeout(() => setShowLoader(false), EXIT_DURATION_MS)
+        }, remaining)
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(raf1)
+      window.cancelAnimationFrame(raf2)
+      window.clearTimeout(readyTimer)
+      window.clearTimeout(unmountTimer)
+    }
+  }, [])
+
+  // Position GPS + gyroscope activés uniquement lorsque l'utilisateur clique sur le bouton de localisation (mobile uniquement)
+  const [locationRequested, setLocationRequested] = useState(false)
+  const [offCampusDismissed, setOffCampusDismissed] = useState(false)
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && locationRequested })
   // Bouton « Ma position » à 3 états, comme Google Maps : 'off' -> 'follow' -> 'compass'
   const [followMode, setFollowMode] = useState('off')
 
@@ -391,6 +422,8 @@ export default function MapPage() {
       return
     }
     if (followMode === 'off' || !userPosition) {
+      if (!locationRequested) setLocationRequested(true)
+      setOffCampusDismissed(false)
       const updated = await refreshLocation()
       const targetPos = updated?.position || userPosition
       if (targetPos) {
@@ -405,7 +438,7 @@ export default function MapPage() {
       return
     }
     setFollowMode('follow')
-  }, [isLoggedIn, isMobile, refreshLocation, userPosition, followMode, userHasHeading])
+  }, [isLoggedIn, isMobile, locationRequested, refreshLocation, userPosition, followMode, userHasHeading])
 
   const devToggle = isDevMode && (
     <button
@@ -427,6 +460,57 @@ export default function MapPage() {
 
   return (
     <div className={`map-page-screen ${isMobile ? 'is-mobile' : ''} ${pickingField ? 'is-picking-room' : ''}`}>
+      {showLoader && (
+        <div
+          className={`map-page-loader ${isMapReady ? 'is-hidden' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <svg
+            className="map-page-loader__route"
+            viewBox="0 0 1200 220"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              className="map-page-loader__route-track"
+              d="M -40 165 C 180 215, 290 35, 510 115 C 720 190, 860 30, 1240 110"
+              fill="none"
+            />
+            <path
+              className="map-page-loader__route-dash"
+              d="M -40 165 C 180 215, 290 35, 510 115 C 720 190, 860 30, 1240 110"
+              fill="none"
+            />
+          </svg>
+          <div className="map-page-loader__center">
+            <img
+              className="map-page-loader__m-logo"
+              src="/momo-m-logo.png"
+              alt="MOMO-MAP"
+            />
+          </div>
+        </div>
+      )}
+
+      {(userLoc.status === 'anchored' || userLoc.status === 'denied') && !offCampusDismissed && (
+        <div className="map-offcampus-toast" role="status" aria-live="polite">
+          <span>
+            {userLoc.status === 'denied'
+              ? 'Localisation refusée ou indisponible — vérifiez les permissions.'
+              : 'Vous n’êtes pas près du collège — position ancrée sur le campus.'}
+          </span>
+          <button
+            type="button"
+            className="map-offcampus-toast__close"
+            onClick={() => setOffCampusDismissed(true)}
+            aria-label="Fermer le message"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* Carte interactive plein écran */}
       <MapCanvas
         theme={theme}
@@ -501,7 +585,7 @@ export default function MapPage() {
           {/* Bas : barre d'outils + panneau des commodités */}
           <div ref={mobileBottomRef} className="map-mobile-bottom">
             {/* Local sélectionné : badge flottant au-dessus de la barre d'outils */}
-            {selectedRoomId && (
+            {selectedRoomId && !pickingField && (
               <div className="map-mobile-selected" role="status" aria-live="polite">
                 <span className="map-mobile-selected__dot" aria-hidden="true" />
                 <span className="map-mobile-selected__text">

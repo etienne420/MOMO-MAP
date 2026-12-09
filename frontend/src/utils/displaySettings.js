@@ -48,3 +48,25 @@ export function setPerformanceModeSetting(enabled) {
   }
   return value
 }
+
+// Effacer les champs Départ/Destination lorsqu'on supprime le trajet (activé par défaut).
+const CLEAR_INPUTS_ON_ERASE_KEY = 'momo-map.clear-inputs-on-erase'
+
+export function getClearInputsOnRouteEraseSetting() {
+  try {
+    const raw = window.localStorage.getItem(CLEAR_INPUTS_ON_ERASE_KEY)
+    return raw === null ? true : raw === 'true'
+  } catch {
+    return true
+  }
+}
+
+export function setClearInputsOnRouteEraseSetting(enabled) {
+  const value = Boolean(enabled)
+  try {
+    window.localStorage.setItem(CLEAR_INPUTS_ON_ERASE_KEY, value ? 'true' : 'false')
+  } catch {
+    // stockage indisponible : le réglage ne sera pas mémorisé
+  }
+  return value
+}

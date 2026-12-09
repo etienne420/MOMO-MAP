@@ -121,6 +121,13 @@
   --color-border-card: rgba(47, 56, 73, 0.85);
   --color-divider: #232a3a;
 
+  --glass-bg: linear-gradient(145deg, rgba(26, 31, 43, 0.86) 0%, rgba(18, 22, 31, 0.74) 100%);
+  --glass-sheet-bg: linear-gradient(180deg, rgba(26, 31, 43, 0.92) 0%, rgba(18, 22, 31, 0.86) 100%);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-inset: rgba(255, 255, 255, 0.08);
+  --glass-input-bg: rgba(27, 33, 48, 0.86);
+  --glass-hover-bg: rgba(35, 42, 58, 0.9);
+
   --color-error: #f87171;
   --color-error-bg: #3b1520;
   --color-success: #34d399;

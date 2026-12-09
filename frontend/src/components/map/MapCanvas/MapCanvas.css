@@ -36,36 +36,65 @@
   pointer-events: none;
 }
 
+/* Sur mobile/tactile (iOS WebKit), un flou plus léger garde l'effet verre dépoli
+   tout en réduisant la charge GPU lors du zoom/déplacement. */
+@media (pointer: coarse) {
+  .google-maps-btn-stack,
+  .google-maps-ctrl-btn-single {
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+    background: var(--color-surface-float, rgba(255, 255, 255, 0.88));
+    contain: layout style;
+  }
+}
+
 /* ==========================================================================
    Russian-Doll (Matryoshka) Progressive Map Layers & Animations
    ========================================================================== */
 
 /* DOLL 1: Unzoomed Outer Map */
 .momo-layer--unzoomed {
-  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   opacity: 1;
+  visibility: visible;
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+}
+
+/* Contraste moderne sur la carte extérieure */
+.map-canvas-container:not(.has-theme) :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [stroke="black" i] {
+  stroke: #64748b;
+}
+
+.map-canvas-container:not(.has-theme) :is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [fill="black" i] {
+  fill: #64748b;
+}
+
+/* Les ombres 3D s'estompent progressivement jusqu'à 0 en zoomant */
+:is(#momo-unzoomed-layer, #momo-zoomed-inset-layer) [data-vector-shadow="true"] {
+  opacity: var(--map-shadow-opacity, 0.24) !important;
 }
 
 .momo-layer--unzoomed.is-covered {
-  display: none;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.35s;
 }
 
 /* DOLL 2: Zoomed Campus Inset Map */
 .momo-layer--zoomed-inset {
-  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
 }
 
 .momo-layer--zoomed-inset.is-closed {
-  display: none;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.35s;
 }
 
 .momo-layer--zoomed-inset.is-open {
-  display: inline;
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
 }
 
@@ -101,6 +130,37 @@
 .momo-layer--rooms.is-open [data-name] {
   cursor: pointer;
   transition: fill 0.18s ease, opacity 0.18s ease, stroke-width 0.18s ease;
+}
+
+/* Couleurs intérieures adoucies et plus claires pour l'école */
+#momo-rooms-layer [stroke="black" i],
+#momo-rooms-layer [stroke="#000000" i] {
+  stroke: #a3a3a3;
+}
+
+#momo-rooms-layer [data-type="classroom"] {
+  fill: #bfbfbf;
+  stroke: #a3a3a3;
+}
+
+#momo-rooms-layer [data-type="stairs"] {
+  fill: #cfb074;
+  stroke: #9a7b3e;
+}
+
+#momo-rooms-layer [data-type="wc-m"] {
+  fill: #60a5fa;
+  stroke: #2563eb;
+}
+
+#momo-rooms-layer [data-type="wc-f"] {
+  fill: #f472b6;
+  stroke: #db2777;
+}
+
+:root[data-theme-mode="dark"] #momo-rooms-layer [data-type="classroom"] {
+  fill: #475569;
+  stroke: #94a3b8;
 }
 
 .momo-layer--rooms.is-open [data-name]:hover {
