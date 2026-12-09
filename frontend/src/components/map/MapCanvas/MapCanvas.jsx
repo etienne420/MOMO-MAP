@@ -333,8 +333,11 @@ const RoomHighlightLayer = React.memo(function RoomHighlightLayer({
 
 // Itinéraire calculé (utils/routing.js) : tracé le long du couloir, de porte à porte
 const RouteLayer = React.memo(function RouteLayer({ route, pinRef }) {
-  if (!route?.points?.length) return null
-  const pts = route.points.map((p) => `${p.x},${p.y}`).join(' ')
+  const pts = useMemo(
+    () => (route?.points?.length ? route.points.map((p) => `${p.x},${p.y}`).join(' ') : ''),
+    [route],
+  )
+  if (!pts) return null
   const start = route.points[0]
   const end = route.points[route.points.length - 1]
   const routeKey = `${start.x},${start.y}-${end.x},${end.y}-${route.points.length}`
@@ -691,34 +694,51 @@ export default function MapCanvas({
   // Direct DOM transform updater - applies the camera as a CSS transform on the <svg> element.
   // A CSS transform lets the browser composite the map on the GPU instead of re-rasterizing
   // every SVG path on each frame (big win on older / integrated GPUs).
+  const lastPinRotRef = useRef('')
+  const lastShadowOpacityRef = useRef('')
+  const shadowElsRef = useRef(null)
+
   const applyCameraTransform = useCallback((p, z, r = currentRotationRef.current) => {
     const rotStr = Math.abs(r) > 0.001 ? ` rotate(${r}deg)` : ''
     const transform = `translate3d(${p.x}px, ${p.y}px, 0)${rotStr} scale(${z})`
     if (cameraSvgRef.current) cameraSvgRef.current.style.transform = transform
     // Le calque de l'itinéraire suit exactement la même caméra
     if (routeSvgRef.current) routeSvgRef.current.style.transform = transform
-    // Garde l'épingle d'arrivée droite à chaque image pendant la rotation sans re-rendu React
-    if (routePinRef.current) {
-      routePinRef.current.setAttribute('transform', Math.abs(r) > 0.001 ? `rotate(${-r})` : '')
+    // Garde l'épingle d'arrivée droite uniquement quand la rotation change
+    const pinRot = Math.abs(r) > 0.001 ? `rotate(${-r})` : ''
+    if (routePinRef.current && pinRot !== lastPinRotRef.current) {
+      lastPinRotRef.current = pinRot
+      routePinRef.current.setAttribute('transform', pinRot)
     }
-    // Estompe les ombres 3D en temps réel (0.24 -> 0) pendant le zoom vers la vue campus
-    if (containerRef.current && minZoomRef.current > 0) {
+    // Estompe directement les quelques groupes d'ombres 3D (sans invalider le CSS de toute la carte)
+    if (cameraSvgRef.current && minZoomRef.current > 0) {
       const minZ = minZoomRef.current
       const vp = viewportSizeRef.current
       const insetCoverZ = Math.max(vp.width / SAFE_INSET.width, vp.height / SAFE_INSET.height)
       const span = Math.max(0.01, insetCoverZ - minZ)
       const t = Math.max(0, Math.min(1, (z - minZ) / span))
-      containerRef.current.style.setProperty('--map-shadow-opacity', (0.24 * (1 - t)).toFixed(3))
+      const nextShadow = (0.24 * (1 - t)).toFixed(2)
+      if (nextShadow !== lastShadowOpacityRef.current) {
+        lastShadowOpacityRef.current = nextShadow
+        if (!shadowElsRef.current) {
+          shadowElsRef.current = Array.from(
+            cameraSvgRef.current.querySelectorAll('[data-vector-shadow="true"]'),
+          )
+        }
+        const els = shadowElsRef.current
+        for (let i = 0; i < els.length; i++) {
+          els[i].style.opacity = nextShadow
+        }
+      }
     }
   }, [])
 
-  // Flou de mouvement pendant un vol de caméra. `px` est le flou voulu à l'écran ; le filtre
-  // s'applique avant le scale de la caméra, donc on le divise par le zoom pour garder la même taille.
+  // Flou de mouvement pendant un vol de caméra. Appliqué uniquement sur la carte principale
+  // (pas sur le calque d'itinéraire) pour éviter un second passage de flou sur un SVG 5483x4446.
   const applyMotionBlur = useCallback((px, z = 1) => {
     const value = px < 0.15 || !z ? '' : `blur(${(px / z).toFixed(3)}px)`
-    for (const svg of [cameraSvgRef.current, routeSvgRef.current]) {
-      if (svg && svg.style.filter !== value) svg.style.filter = value
-    }
+    const svg = cameraSvgRef.current
+    if (svg && svg.style.filter !== value) svg.style.filter = value
   }, [])
 
   // While the camera moves, promote the SVG to its own GPU layer (will-change) so it is scaled
@@ -1519,18 +1539,21 @@ export default function MapCanvas({
     }
   }
 
+  const dragRafRef = useRef(0)
+  const pendingDragPanRef = useRef(null)
+  const hoverRafRef = useRef(0)
+
   const handleMouseMove = useCallback(
     (e) => {
       if (!isPointerDownRef.current) return
       if (!isDraggingRef.current) {
-        const dist = Math.hypot(
-          e.clientX - pointerDownPosRef.current.x,
-          e.clientY - pointerDownPosRef.current.y,
-        )
-        if (dist <= 4) return
+        const dx = e.clientX - pointerDownPosRef.current.x
+        const dy = e.clientY - pointerDownPosRef.current.y
+        if (dx * dx + dy * dy <= 16) return
         dragMovedRef.current = true
         isDraggingRef.current = true
         setIsDragging(true)
+        setMoving(true)
         onExploreStartRef.current?.()
         exitFollowModeRef.current()
       }
@@ -1546,34 +1569,40 @@ export default function MapCanvas({
       )
       currentPanRef.current = clamped
       targetPanRef.current = clamped
-      setMoving(true)
+      pendingDragPanRef.current = clamped
 
-      // Direct DOM transform update without React re-render
-      applyCameraTransform(clamped, currentZoomRef.current, currentRotationRef.current)
-
-      if (isRoomsVisibleRef.current) {
-        const now = performance.now()
-        if (now - lastThrottledSyncRef.current > dragSyncIntervalMs()) {
-          lastThrottledSyncRef.current = now
-          setPan(clamped)
-        }
+      // Coalesce DOM transform writes to one requestAnimationFrame per display refresh
+      // and avoid mid-drag React setPan() re-renders
+      if (!dragRafRef.current) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = 0
+          const panToApply = pendingDragPanRef.current
+          if (panToApply) {
+            applyCameraTransform(panToApply, currentZoomRef.current, currentRotationRef.current)
+          }
+        })
       }
     },
-    [clampPan, applyCameraTransform, setMoving, dragSyncIntervalMs]
+    [clampPan, applyCameraTransform, setMoving]
   )
 
   const handleMouseUp = useCallback(() => {
     isPointerDownRef.current = false
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current)
+      dragRafRef.current = 0
+    }
     if (isDraggingRef.current) {
       isDraggingRef.current = false
       setIsDragging(false)
       setMoving(false)
+      applyCameraTransform(currentPanRef.current, currentZoomRef.current, currentRotationRef.current)
       setPan(currentPanRef.current)
       setZoom(currentZoomRef.current)
     }
-  }, [setMoving])
+  }, [setMoving, applyCameraTransform])
 
-  // Hover & click detection on room vectors and door pins inside #momo-rooms-layer
+  // Hover & click detection on room vectors and door pins inside #momo-rooms-layer (rAF-throttled)
   const handleSvgMouseMove = useCallback((e) => {
     if (isDraggingRef.current) return
     if (!isRoomsVisibleRef.current) {
@@ -1581,33 +1610,41 @@ export default function MapCanvas({
       if (hoveredPinIdRef.current) setHoveredPinId(null)
       return
     }
+    const targetEl = e.target
+    if (hoverRafRef.current) return
+    hoverRafRef.current = requestAnimationFrame(() => {
+      hoverRafRef.current = 0
+      if (isDraggingRef.current || !targetEl?.closest) return
 
-    const pinTarget = e.target.closest('[data-pin-id]')
-    if (pinTarget) {
-      const pid = pinTarget.getAttribute('data-pin-id')
-      const pcat = pinTarget.getAttribute('data-pin-category')
-      const rid = pinTarget.getAttribute('data-room-id')
-      const pinHidden = pinOverridesRef.current?.[pid]?.visible === false || pinOverridesRef.current?.[pcat]?.visible === false
-      if (pid && !pinHidden) {
-        if (hoveredPinIdRef.current !== pid) setHoveredPinId(pid)
-        if (rid && roomOverridesRef.current?.[rid]?.visible !== false) {
-          if (hoveredRoomIdRef.current !== rid) setHoveredRoomId(rid)
+      const pinTarget = targetEl.closest('[data-pin-id]')
+      if (pinTarget) {
+        const pid = pinTarget.getAttribute('data-pin-id')
+        const pcat = pinTarget.getAttribute('data-pin-category')
+        const rid = pinTarget.getAttribute('data-room-id')
+        const pinHidden =
+          pinOverridesRef.current?.[pid]?.visible === false ||
+          pinOverridesRef.current?.[pcat]?.visible === false
+        if (pid && !pinHidden) {
+          if (hoveredPinIdRef.current !== pid) setHoveredPinId(pid)
+          if (rid && roomOverridesRef.current?.[rid]?.visible !== false) {
+            if (hoveredRoomIdRef.current !== rid) setHoveredRoomId(rid)
+          }
+          return
         }
-        return
       }
-    }
-    if (hoveredPinIdRef.current) setHoveredPinId(null)
+      if (hoveredPinIdRef.current) setHoveredPinId(null)
 
-    const target = e.target.closest('[data-name]')
-    if (target) {
-      const rid = target.getAttribute('data-name')
-      const rtype = target.getAttribute('data-type')
-      if (rid && rtype !== 'wall' && roomOverridesRef.current?.[rid]?.visible !== false) {
-        if (hoveredRoomIdRef.current !== rid) setHoveredRoomId(rid)
-        return
+      const target = targetEl.closest('[data-name]')
+      if (target) {
+        const rid = target.getAttribute('data-name')
+        const rtype = target.getAttribute('data-type')
+        if (rid && rtype !== 'wall' && roomOverridesRef.current?.[rid]?.visible !== false) {
+          if (hoveredRoomIdRef.current !== rid) setHoveredRoomId(rid)
+          return
+        }
       }
-    }
-    if (hoveredRoomIdRef.current) setHoveredRoomId(null)
+      if (hoveredRoomIdRef.current) setHoveredRoomId(null)
+    })
   }, [])
 
   const handleSvgClick = useCallback(

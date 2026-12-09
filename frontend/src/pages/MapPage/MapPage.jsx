@@ -95,7 +95,7 @@ export default function MapPage() {
   // Position GPS + gyroscope activés uniquement lorsque l'utilisateur clique sur le bouton de localisation (mobile uniquement)
   const [locationRequested, setLocationRequested] = useState(false)
   const [offCampusDismissed, setOffCampusDismissed] = useState(false)
-  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && locationRequested })
+  const userLoc = useUserLocationAndGyro({ enabled: isLoggedIn && locationRequested, route })
   // Bouton « Ma position » à 3 états, comme Google Maps : 'off' -> 'follow' -> 'compass'
   const [followMode, setFollowMode] = useState('off')
 
@@ -493,12 +493,17 @@ export default function MapPage() {
         </div>
       )}
 
-      {(userLoc.status === 'anchored' || userLoc.status === 'denied') && !offCampusDismissed && (
+      {(userLoc.status === 'anchored' ||
+        userLoc.status === 'denied' ||
+        userLoc.status === 'approximate') &&
+        !offCampusDismissed && (
         <div className="map-offcampus-toast" role="status" aria-live="polite">
           <span>
             {userLoc.status === 'denied'
               ? 'Localisation refusée ou indisponible — vérifiez les permissions.'
-              : 'Vous n’êtes pas près du collège — position ancrée sur le campus.'}
+              : userLoc.status === 'approximate'
+                ? 'Position trop imprécise. Sur iPhone : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activez « Position exacte ».'
+                : 'Vous n’êtes pas près du collège — position ancrée sur le campus.'}
           </span>
           <button
             type="button"

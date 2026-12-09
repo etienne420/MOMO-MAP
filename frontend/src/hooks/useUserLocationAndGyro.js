@@ -15,7 +15,12 @@ import {
   normalizeAngle360,
   projectGpsToMap,
 } from '../utils/geoCalibration'
-import { createLocationFilter, createLocationStore } from '../utils/locationFilter'
+import {
+  UNUSABLE_ACCURACY_M,
+  createLocationFilter,
+  createLocationStore,
+} from '../utils/locationFilter'
+import { buildRouteGeometry, pointAtProgress, projectOntoRoute } from '../utils/routeSnap'
 
 // Sans nouvelle mesure depuis ce délai, le point devient gris (position périmée)
 const STALE_AFTER_MS = 25000
@@ -26,6 +31,25 @@ const HEADING_SMOOTHING = 9
 const TELEPORT_DISTANCE_SVG = 60 * SVG_UNITS_PER_METER
 // Le cap GPS (direction de déplacement) remplace la boussole si elle se tait depuis ce délai
 const COMPASS_SILENCE_MS = 3000
+// Une mesure plus vieille que ça (position en cache rendue par iOS) est ignorée
+const MAX_FIX_AGE_MS = 15000
+// Sans mesure exploitable depuis ce délai alors qu'on ne reçoit que des positions approximatives,
+// on prévient l'utilisateur (« Position exacte » désactivée sur iPhone, intérieur, etc.)
+const APPROXIMATE_WARN_AFTER_MS = 8000
+
+// --- Accroche sur l'itinéraire (navigation façon Google Maps) ---
+// On s'accroche au tracé si l'on en est à moins de cette distance (bornée par la précision GPS)…
+const SNAP_ENTER_MIN_M = 10
+const SNAP_ENTER_MAX_M = 25
+// …et on le quitte au-delà de cette marge supplémentaire (hystérésis : pas de clignotement)
+const SNAP_EXIT_EXTRA_M = 12
+// Un recul plus petit que ça le long du tracé est du bruit GPS : ignoré (le point n'oscille pas)
+const SNAP_BACKTRACK_TOLERANCE_M = 8
+// Saut le long du tracé toléré sans pénalité lors de la projection (portions voisines du trajet)
+const SNAP_FREE_JUMP_M = 20
+// Vitesse de glissement le long du tracé et de la transition accroché/libre
+const SNAP_PROGRESS_SMOOTHING = 5
+const SNAP_BLEND_SMOOTHING = 4
 
 function getScreenOrientationAngle() {
   if (typeof window === 'undefined') return 0
@@ -57,12 +81,14 @@ function requiresIosSensorPermission() {
   )
 }
 
-export default function useUserLocationAndGyro({ enabled = false } = {}) {
+const createSnapState = () => ({ on: false, weight: 0, targetProgress: null, shownProgress: null })
+
+export default function useUserLocationAndGyro({ enabled = false, route = null } = {}) {
   // État React : seulement ce qui change rarement (une fois par mesure GPS au plus)
   const [position, setPosition] = useState(null) // position filtrée { x, y } (unités SVG)
   const [accuracySvg, setAccuracySvg] = useState(null)
   const [hasHeading, setHasHeading] = useState(false)
-  const [status, setStatus] = useState('idle') // idle | locating | live | anchored | denied | unavailable
+  const [status, setStatus] = useState('idle') // idle | locating | live | anchored | approximate | denied | unavailable
   const [needsCompassPermission, setNeedsCompassPermission] = useState(() =>
     requiresIosSensorPermission(),
   )
@@ -74,6 +100,8 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
   const filterRef = useRef(null)
   const offCampusOriginRef = useRef(null)
   const lastFixAtRef = useRef(0)
+  const lastGeoTimestampRef = useRef(0) // horodatage (GPS) de la dernière mesure traitée
+  const approximateSinceRef = useRef(0) // depuis quand on ne reçoit que des positions approximatives
   const headingTargetRef = useRef(null) // cap visé (Nord vrai)
   const headingAccuracyRef = useRef(25) // incertitude du cap (degrés) -> largeur du cône
   const lastCompassAtRef = useRef(0)
@@ -81,6 +109,14 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
   const hasHeadingRef = useRef(false)
   const sensorsAttachedRef = useRef(false)
   const mountedRef = useRef(true)
+  const routeGeomRef = useRef(null) // itinéraire actif (géométrie pré-calculée) ou null
+  const snapRef = useRef(createSnapState())
+
+  // Itinéraire sélectionné : le point de localisation s'y accroche (voir l'animation plus bas)
+  useEffect(() => {
+    routeGeomRef.current = buildRouteGeometry(route?.points)
+    snapRef.current = createSnapState()
+  }, [route])
 
   const markHeadingAvailable = useCallback(() => {
     if (hasHeadingRef.current) return
@@ -93,15 +129,41 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     (geoPos) => {
       if (!mountedRef.current || !geoPos?.coords) return null
       const { latitude, longitude, accuracy, speed, heading: gpsHeading } = geoPos.coords
-      const { point, isOffCampus } = projectGpsToMap(latitude, longitude, offCampusOriginRef)
-
       if (!filterRef.current) filterRef.current = createLocationFilter()
       const filter = filterRef.current
-      const accepted = filter.update(point, accuracy, geoPos.timestamp || Date.now(), speed)
-      if (!accepted) {
-        return { position: filter.estimateSvg(), heading: headingTargetRef.current }
+      const current = () => ({ position: filter.estimateSvg(), heading: headingTargetRef.current })
+      const now = Date.now()
+
+      // 1) Mesures en double, dans le désordre ou en cache : getCurrentPosition et watchPosition
+      //    tournent en même temps, et iOS renvoie volontiers une ancienne position mémorisée
+      //    (parfois prise ailleurs). Une telle mesure plaçait le point au mauvais endroit.
+      const geoTs = Number.isFinite(geoPos.timestamp) ? geoPos.timestamp : now
+      if (geoTs <= lastGeoTimestampRef.current) return current()
+      if (now - geoTs > MAX_FIX_AGE_MS) return current()
+      lastGeoTimestampRef.current = geoTs
+
+      // 2) Position approximative (iPhone : « Position exacte » désactivée, ou précision qui saute
+      //    soudain à plusieurs km) : inutilisable sur un campus d'environ 1 km. On ne l'affiche pas
+      //    et on ne s'en sert pas pour décider « hors campus » (sinon le point était ancré au
+      //    centre du collège, loin de la vraie position).
+      if (!Number.isFinite(accuracy) || accuracy > UNUSABLE_ACCURACY_M) {
+        if (!approximateSinceRef.current) approximateSinceRef.current = now
+        if (
+          now - approximateSinceRef.current > APPROXIMATE_WARN_AFTER_MS &&
+          now - lastFixAtRef.current > APPROXIMATE_WARN_AFTER_MS
+        ) {
+          setStatus('approximate')
+        }
+        return current()
       }
-      lastFixAtRef.current = Date.now()
+      approximateSinceRef.current = 0
+
+      const { point, isOffCampus } = projectGpsToMap(latitude, longitude, offCampusOriginRef)
+      // 3) Le filtre travaille avec l'horloge du téléphone (Date.now()), la même que l'animation :
+      //    avant, il mélangeait l'heure du GPS et Date.now().
+      const accepted = filter.update(point, accuracy, now, speed)
+      if (!accepted) return current()
+      lastFixAtRef.current = now
 
       // Sans boussole (ou boussole muette), on utilise la direction de déplacement du GPS
       if (
@@ -194,7 +256,10 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     }
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
-        (geoPos) => resolve(handleGeoPosition(geoPos) || fallback()),
+        (geoPos) => {
+          const res = handleGeoPosition(geoPos)
+          resolve(res?.position ? res : fallback())
+        },
         (err) => {
           if (err?.code === 1) setStatus('denied')
           resolve(fallback())
@@ -210,6 +275,9 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     if (!enabled) {
       filterRef.current = null
       offCampusOriginRef.current = null
+      lastGeoTimestampRef.current = 0
+      approximateSinceRef.current = 0
+      lastFixAtRef.current = 0
       headingTargetRef.current = null
       hasAbsoluteEventRef.current = false
       store.set(null)
@@ -228,10 +296,10 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
         if (!mountedRef.current) return
         if (err?.code === 1) setStatus('denied')
       }
-      // Première position rapide (une mesure récente en cache est acceptée), puis suivi continu
+      // Première position (fraîche : une position en cache d'iOS peut être très fausse), puis suivi continu
       navigator.geolocation.getCurrentPosition(handleGeoPosition, onError, {
         enableHighAccuracy: true,
-        maximumAge: 10000,
+        maximumAge: 0,
         timeout: 10000,
       })
       watchId = navigator.geolocation.watchPosition(handleGeoPosition, onError, {
@@ -266,6 +334,57 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
           }
         }
 
+        // Itinéraire actif : le point est projeté sur le tracé et glisse le long de celui-ci
+        let shown = displayed
+        let onRoute = false
+        const geom = routeGeomRef.current
+        if (geom) {
+          const snap = snapRef.current
+          const proj = projectOntoRoute(
+            geom,
+            target,
+            snap.targetProgress,
+            SNAP_FREE_JUMP_M * SVG_UNITS_PER_METER,
+          )
+          const distM = proj.dist / SVG_UNITS_PER_METER
+          const enterM = Math.max(SNAP_ENTER_MIN_M, Math.min(SNAP_ENTER_MAX_M, filter.accuracyMeters()))
+          snap.on = snap.on ? distM < enterM + SNAP_EXIT_EXTRA_M : distM < enterM
+
+          if (snap.on) {
+            let s = proj.progress
+            // Le bruit GPS ne fait pas reculer le point ; un vrai demi-tour, si
+            const back = snap.targetProgress == null ? 0 : snap.targetProgress - s
+            if (back > 0 && back < SNAP_BACKTRACK_TOLERANCE_M * SVG_UNITS_PER_METER) {
+              s = snap.targetProgress
+            }
+            snap.targetProgress = s
+            if (
+              snap.shownProgress == null ||
+              snap.weight < 0.05 ||
+              Math.abs(s - snap.shownProgress) > TELEPORT_DISTANCE_SVG
+            ) {
+              snap.shownProgress = s
+            } else {
+              snap.shownProgress +=
+                (s - snap.shownProgress) * (1 - Math.exp(-dt * SNAP_PROGRESS_SMOOTHING))
+            }
+          } else {
+            // Hors du tracé : on suit la projection pour se raccrocher en douceur ensuite
+            snap.targetProgress = proj.progress
+            snap.shownProgress = proj.progress
+          }
+
+          snap.weight += ((snap.on ? 1 : 0) - snap.weight) * (1 - Math.exp(-dt * SNAP_BLEND_SMOOTHING))
+          if (snap.weight > 0.001) {
+            const routePt = pointAtProgress(geom, snap.shownProgress)
+            shown = {
+              x: displayed.x + (routePt.x - displayed.x) * snap.weight,
+              y: displayed.y + (routePt.y - displayed.y) * snap.weight,
+            }
+          }
+          onRoute = snap.on
+        }
+
         const headingTarget = headingTargetRef.current
         if (headingTarget != null) {
           displayedHeading =
@@ -277,8 +396,9 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
         }
 
         store.set({
-          x: displayed.x,
-          y: displayed.y,
+          x: shown.x,
+          y: shown.y,
+          onRoute,
           heading: displayedHeading,
           headingAccuracy: headingAccuracyRef.current,
           accuracy: filter.accuracyMeters() * SVG_UNITS_PER_METER,
@@ -303,7 +423,13 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     position: enabled ? position : null, // position filtrée, mise à jour à chaque mesure GPS
     accuracySvg,
     hasHeading: enabled && hasHeading,
-    status: enabled ? (position ? status : status === 'denied' ? 'denied' : 'locating') : 'idle',
+    status: enabled
+      ? position
+        ? status
+        : status === 'denied' || status === 'approximate'
+          ? status
+          : 'locating'
+      : 'idle',
     needsCompassPermission,
     store, // position et cap animés (abonnement), pour la carte
     refreshLocation,
