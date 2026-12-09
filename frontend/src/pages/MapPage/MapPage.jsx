@@ -15,9 +15,8 @@ import {
   fetchCurrentUser,
   getSessionRole,
   getDevModeSetting,
-  setDevModeSetting,
   getDevViewSettings,
-  setDevViewSettings,
+  resolveDevSettings,
   fetchMapOverrides,
   saveMapOverride,
   saveMapOverridesBulk,
@@ -138,31 +137,11 @@ export default function MapPage() {
           )
           const adminRole = u.role === 'admin' || getSessionRole() === 'admin'
           if (adminRole) {
-            const devEnabled =
-              typeof u.settings?.devMode === 'boolean'
-                ? u.settings.devMode
-                : getDevModeSetting()
-            setDevModeSetting(devEnabled)
-            setIsDevMode(devEnabled)
-            const cachedView = getDevViewSettings()
-            const nextView = {
-              devViewPath:
-                typeof u.settings?.devViewPath === 'boolean'
-                  ? u.settings.devViewPath
-                  : cachedView.devViewPath,
-              devViewDoors:
-                typeof u.settings?.devViewDoors === 'boolean'
-                  ? u.settings.devViewDoors
-                  : cachedView.devViewDoors,
-              devViewNames:
-                typeof u.settings?.devViewNames === 'boolean'
-                  ? u.settings.devViewNames
-                  : cachedView.devViewNames,
-            }
-            setDevViewSettings(nextView)
-            setDevViewPath(nextView.devViewPath)
-            setDevViewDoors(nextView.devViewDoors)
-            setDevViewNames(nextView.devViewNames)
+            const dev = resolveDevSettings(u.settings, true)
+            setIsDevMode(dev.devMode)
+            setDevViewPath(dev.devViewPath)
+            setDevViewDoors(dev.devViewDoors)
+            setDevViewNames(dev.devViewNames)
           } else {
             setIsDevMode(false)
             setIsDevModalOpen(false)
