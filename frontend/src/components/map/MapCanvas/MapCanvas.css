@@ -36,11 +36,15 @@
   pointer-events: none;
 }
 
-/* Sur mobile/tactile (iOS WebKit), will-change: transform sur un grand SVG alloue
-   d'énormes textures GPU lors du zoom et fait planter l'onglet/PWA. */
+/* Sur mobile/tactile (iOS WebKit), un flou plus léger garde l'effet verre dépoli
+   tout en réduisant la charge GPU lors du zoom/déplacement. */
 @media (pointer: coarse) {
-  .map-canvas-svg.is-moving {
-    will-change: auto;
+  .google-maps-btn-stack,
+  .google-maps-ctrl-btn-single {
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+    background: var(--color-surface-float, rgba(255, 255, 255, 0.88));
+    contain: layout style;
   }
 }
 

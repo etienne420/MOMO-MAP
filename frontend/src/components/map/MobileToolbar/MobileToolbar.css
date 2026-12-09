@@ -24,6 +24,15 @@
   pointer-events: auto;
 }
 
+@media (pointer: coarse) {
+  .mobile-toolbar__group {
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+    background: var(--color-surface-float, rgba(255, 255, 255, 0.88));
+    contain: layout style;
+  }
+}
+
 .mobile-toolbar__btn {
   width: 40px;
   height: 40px;

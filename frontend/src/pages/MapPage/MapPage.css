@@ -368,6 +368,16 @@ html.is-zoom-locked body {
   animation: map-sheet-enter 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@media (pointer: coarse) {
+  .map-mobile-sheet,
+  .map-mobile-selected {
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+    background: var(--color-surface-float, rgba(255, 255, 255, 0.88));
+    contain: layout style;
+  }
+}
+
 .map-mobile-sheet.is-collapsed {
   padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
 }
