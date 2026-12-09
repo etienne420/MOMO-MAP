@@ -18,13 +18,6 @@ export const MAP_ROTATION_FROM_NORTH_DEG = 159.64
 // de Ressources naturelles Canada : https://geomag.nrcan.gc.ca/mag_fld/magdec-en.php
 export const MAGNETIC_DECLINATION_DEG = -13.6
 
-// Point d'ancrage calibré sur le local B-3369 (45°33'35.3"N 73°43'05.7"W).
-export const CAMPUS_ANCHOR_LAT = 45.559805555555556
-export const CAMPUS_ANCHOR_LNG = -73.71825
-export const CAMPUS_ANCHOR_SVG = Object.freeze({ x: 2532.49, y: 2227.86 })
-// Rotation caméra à appliquer pour orienter la carte avec le Nord vrai exactement vers le haut.
-export const CAMERA_TRUE_NORTH_ROTATION_DEG = -MAP_ROTATION_FROM_NORTH_DEG
-
 // Point d'ancrage calibré sur le centroïde de B-3369 et A-3941.
 export const CAMPUS_ANCHOR_LAT = 45.560125
 export const CAMPUS_ANCHOR_LNG = -73.7191388889
