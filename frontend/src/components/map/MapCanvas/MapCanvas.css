@@ -207,6 +207,14 @@
   opacity: 0.25 !important;
 }
 
+/* Préférence « Hommes » / « Femmes » : on estompe les toilettes de l'autre genre. */
+.momo-layer--rooms.amenity-filter-toilettes.toilet-filter-m [data-type="wc-f"],
+.momo-layer--rooms.amenity-filter-toilettes.toilet-filter-m [data-pin-category="wc-f"],
+.momo-layer--rooms.amenity-filter-toilettes.toilet-filter-f [data-type="wc-m"],
+.momo-layer--rooms.amenity-filter-toilettes.toilet-filter-f [data-pin-category="wc-m"] {
+  opacity: 0.18 !important;
+}
+
 .momo-layer--rooms.amenity-filter-ascenseur [data-type="stairs"] {
   opacity: 1 !important;
   fill: #f59e0b !important;
