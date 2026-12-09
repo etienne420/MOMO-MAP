@@ -36,6 +36,14 @@
   pointer-events: none;
 }
 
+/* Sur mobile/tactile (iOS WebKit), will-change: transform sur un grand SVG alloue
+   d'énormes textures GPU lors du zoom et fait planter l'onglet/PWA. */
+@media (pointer: coarse) {
+  .map-canvas-svg.is-moving {
+    will-change: auto;
+  }
+}
+
 /* ==========================================================================
    Russian-Doll (Matryoshka) Progressive Map Layers & Animations
    ========================================================================== */
