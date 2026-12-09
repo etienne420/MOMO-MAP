@@ -10,8 +10,17 @@ import { SVG_UNITS_PER_METER } from './geoCalibration'
 const ACCEL_NOISE_MPS2 = 0.5
 // Au-delà, un déplacement entre deux mesures est jugé impossible à pied sur le campus
 const MAX_PLAUSIBLE_SPEED_MPS = 8
-// Après N rejets d'affilée, on accepte quand même (l'utilisateur s'est vraiment déplacé)
+// Après N rejets d'affilée, on accepte quand même (l'utilisateur s'est vraiment déplacé)…
 const MAX_CONSECUTIVE_REJECTS = 3
+// …mais seulement si la nouvelle mesure est précise : sinon une rafale de mesures grossières
+// (fréquent sur iPhone : la précision saute soudain à plusieurs km) remplaçait la bonne position.
+const FORCE_ACCEPT_MAX_ACCURACY_M = 40
+// Au-delà, la mesure ne sert à rien sur un campus d'environ 1 km : elle est ignorée.
+// (Avant, la précision était plafonnée à 500 m, donc une mesure à 10 km d'erreur passait
+// pour une mesure « à 500 m » et pouvait finir par déplacer le point.)
+export const UNUSABLE_ACCURACY_M = 300
+// iOS annonce parfois 5 m à l'intérieur alors que l'erreur réelle est plus grande
+const MIN_ACCURACY_M = 5
 // Une mesure plus imprécise que ça est ignorée si on a déjà une bonne position récente
 const POOR_ACCURACY_M = 65
 // Durée maximale pendant laquelle on prolonge le mouvement après la dernière mesure
@@ -86,7 +95,8 @@ export function createLocationFilter() {
   // Retourne true si la mesure a été prise en compte
   function update(pointSvg, accuracyM, timestamp = Date.now(), speedMps = null) {
     if (!pointSvg || !Number.isFinite(pointSvg.x) || !Number.isFinite(pointSvg.y)) return false
-    const acc = clamp(Number.isFinite(accuracyM) ? accuracyM : 25, 3, 500)
+    if (Number.isFinite(accuracyM) && accuracyM > UNUSABLE_ACCURACY_M) return false
+    const acc = Math.max(MIN_ACCURACY_M, Number.isFinite(accuracyM) ? accuracyM : 25)
     const m = { x: pointSvg.x / SVG_UNITS_PER_METER, y: pointSvg.y / SVG_UNITS_PER_METER }
 
     if (!ax) {
@@ -107,7 +117,7 @@ export function createLocationFilter() {
     const jump = Math.hypot(m.x - predX, m.y - predY)
     if (jump / dt > MAX_PLAUSIBLE_SPEED_MPS && jump > 2.5 * (acc + predAcc)) {
       rejects += 1
-      if (rejects < MAX_CONSECUTIVE_REJECTS) return false
+      if (rejects < MAX_CONSECUTIVE_REJECTS || acc > FORCE_ACCEPT_MAX_ACCURACY_M) return false
       reset(m, acc, timestamp)
       return true
     }
@@ -123,6 +133,11 @@ export function createLocationFilter() {
     if (Number.isFinite(speedMps) && speedMps >= 0 && speedMps < 0.3) {
       ax.dampVelocity(0.3)
       ay.dampVelocity(0.3)
+    } else if (!Number.isFinite(speedMps) && jump < acc) {
+      // Safari (iPhone) ne donne souvent pas de vitesse à l'intérieur : si la mesure reste dans
+      // la marge d'erreur, on considère que c'est du bruit et on freine l'élan (sinon le point dérive)
+      ax.dampVelocity(0.5)
+      ay.dampVelocity(0.5)
     }
 
     lastAt = timestamp

@@ -15,7 +15,11 @@ import {
   normalizeAngle360,
   projectGpsToMap,
 } from '../utils/geoCalibration'
-import { createLocationFilter, createLocationStore } from '../utils/locationFilter'
+import {
+  UNUSABLE_ACCURACY_M,
+  createLocationFilter,
+  createLocationStore,
+} from '../utils/locationFilter'
 
 // Sans nouvelle mesure depuis ce délai, le point devient gris (position périmée)
 const STALE_AFTER_MS = 25000
@@ -26,6 +30,11 @@ const HEADING_SMOOTHING = 9
 const TELEPORT_DISTANCE_SVG = 60 * SVG_UNITS_PER_METER
 // Le cap GPS (direction de déplacement) remplace la boussole si elle se tait depuis ce délai
 const COMPASS_SILENCE_MS = 3000
+// Une mesure plus vieille que ça (position en cache rendue par iOS) est ignorée
+const MAX_FIX_AGE_MS = 15000
+// Sans mesure exploitable depuis ce délai alors qu'on ne reçoit que des positions approximatives,
+// on prévient l'utilisateur (« Position exacte » désactivée sur iPhone, intérieur, etc.)
+const APPROXIMATE_WARN_AFTER_MS = 8000
 
 function getScreenOrientationAngle() {
   if (typeof window === 'undefined') return 0
@@ -62,7 +71,7 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
   const [position, setPosition] = useState(null) // position filtrée { x, y } (unités SVG)
   const [accuracySvg, setAccuracySvg] = useState(null)
   const [hasHeading, setHasHeading] = useState(false)
-  const [status, setStatus] = useState('idle') // idle | locating | live | anchored | denied | unavailable
+  const [status, setStatus] = useState('idle') // idle | locating | live | anchored | approximate | denied | unavailable
   const [needsCompassPermission, setNeedsCompassPermission] = useState(() =>
     requiresIosSensorPermission(),
   )
@@ -74,6 +83,8 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
   const filterRef = useRef(null)
   const offCampusOriginRef = useRef(null)
   const lastFixAtRef = useRef(0)
+  const lastGeoTimestampRef = useRef(0) // horodatage (GPS) de la dernière mesure traitée
+  const approximateSinceRef = useRef(0) // depuis quand on ne reçoit que des positions approximatives
   const headingTargetRef = useRef(null) // cap visé (Nord vrai)
   const headingAccuracyRef = useRef(25) // incertitude du cap (degrés) -> largeur du cône
   const lastCompassAtRef = useRef(0)
@@ -93,15 +104,41 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     (geoPos) => {
       if (!mountedRef.current || !geoPos?.coords) return null
       const { latitude, longitude, accuracy, speed, heading: gpsHeading } = geoPos.coords
-      const { point, isOffCampus } = projectGpsToMap(latitude, longitude, offCampusOriginRef)
-
       if (!filterRef.current) filterRef.current = createLocationFilter()
       const filter = filterRef.current
-      const accepted = filter.update(point, accuracy, geoPos.timestamp || Date.now(), speed)
-      if (!accepted) {
-        return { position: filter.estimateSvg(), heading: headingTargetRef.current }
+      const current = () => ({ position: filter.estimateSvg(), heading: headingTargetRef.current })
+      const now = Date.now()
+
+      // 1) Mesures en double, dans le désordre ou en cache : getCurrentPosition et watchPosition
+      //    tournent en même temps, et iOS renvoie volontiers une ancienne position mémorisée
+      //    (parfois prise ailleurs). Une telle mesure plaçait le point au mauvais endroit.
+      const geoTs = Number.isFinite(geoPos.timestamp) ? geoPos.timestamp : now
+      if (geoTs <= lastGeoTimestampRef.current) return current()
+      if (now - geoTs > MAX_FIX_AGE_MS) return current()
+      lastGeoTimestampRef.current = geoTs
+
+      // 2) Position approximative (iPhone : « Position exacte » désactivée, ou précision qui saute
+      //    soudain à plusieurs km) : inutilisable sur un campus d'environ 1 km. On ne l'affiche pas
+      //    et on ne s'en sert pas pour décider « hors campus » (sinon le point était ancré au
+      //    centre du collège, loin de la vraie position).
+      if (!Number.isFinite(accuracy) || accuracy > UNUSABLE_ACCURACY_M) {
+        if (!approximateSinceRef.current) approximateSinceRef.current = now
+        if (
+          now - approximateSinceRef.current > APPROXIMATE_WARN_AFTER_MS &&
+          now - lastFixAtRef.current > APPROXIMATE_WARN_AFTER_MS
+        ) {
+          setStatus('approximate')
+        }
+        return current()
       }
-      lastFixAtRef.current = Date.now()
+      approximateSinceRef.current = 0
+
+      const { point, isOffCampus } = projectGpsToMap(latitude, longitude, offCampusOriginRef)
+      // 3) Le filtre travaille avec l'horloge du téléphone (Date.now()), la même que l'animation :
+      //    avant, il mélangeait l'heure du GPS et Date.now().
+      const accepted = filter.update(point, accuracy, now, speed)
+      if (!accepted) return current()
+      lastFixAtRef.current = now
 
       // Sans boussole (ou boussole muette), on utilise la direction de déplacement du GPS
       if (
@@ -194,7 +231,10 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     }
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
-        (geoPos) => resolve(handleGeoPosition(geoPos) || fallback()),
+        (geoPos) => {
+          const res = handleGeoPosition(geoPos)
+          resolve(res?.position ? res : fallback())
+        },
         (err) => {
           if (err?.code === 1) setStatus('denied')
           resolve(fallback())
@@ -210,6 +250,9 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     if (!enabled) {
       filterRef.current = null
       offCampusOriginRef.current = null
+      lastGeoTimestampRef.current = 0
+      approximateSinceRef.current = 0
+      lastFixAtRef.current = 0
       headingTargetRef.current = null
       hasAbsoluteEventRef.current = false
       store.set(null)
@@ -228,10 +271,10 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
         if (!mountedRef.current) return
         if (err?.code === 1) setStatus('denied')
       }
-      // Première position rapide (une mesure récente en cache est acceptée), puis suivi continu
+      // Première position (fraîche : une position en cache d'iOS peut être très fausse), puis suivi continu
       navigator.geolocation.getCurrentPosition(handleGeoPosition, onError, {
         enableHighAccuracy: true,
-        maximumAge: 10000,
+        maximumAge: 0,
         timeout: 10000,
       })
       watchId = navigator.geolocation.watchPosition(handleGeoPosition, onError, {
@@ -303,7 +346,13 @@ export default function useUserLocationAndGyro({ enabled = false } = {}) {
     position: enabled ? position : null, // position filtrée, mise à jour à chaque mesure GPS
     accuracySvg,
     hasHeading: enabled && hasHeading,
-    status: enabled ? (position ? status : status === 'denied' ? 'denied' : 'locating') : 'idle',
+    status: enabled
+      ? position
+        ? status
+        : status === 'denied' || status === 'approximate'
+          ? status
+          : 'locating'
+      : 'idle',
     needsCompassPermission,
     store, // position et cap animés (abonnement), pour la carte
     refreshLocation,

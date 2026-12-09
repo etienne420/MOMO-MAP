@@ -493,12 +493,17 @@ export default function MapPage() {
         </div>
       )}
 
-      {(userLoc.status === 'anchored' || userLoc.status === 'denied') && !offCampusDismissed && (
+      {(userLoc.status === 'anchored' ||
+        userLoc.status === 'denied' ||
+        userLoc.status === 'approximate') &&
+        !offCampusDismissed && (
         <div className="map-offcampus-toast" role="status" aria-live="polite">
           <span>
             {userLoc.status === 'denied'
               ? 'Localisation refusée ou indisponible — vérifiez les permissions.'
-              : 'Vous n’êtes pas près du collège — position ancrée sur le campus.'}
+              : userLoc.status === 'approximate'
+                ? 'Position trop imprécise. Sur iPhone : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activez « Position exacte ».'
+                : 'Vous n’êtes pas près du collège — position ancrée sur le campus.'}
           </span>
           <button
             type="button"
