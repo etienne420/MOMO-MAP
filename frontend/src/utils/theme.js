@@ -66,16 +66,36 @@ function parseColorToRgb(value) {
   return null
 }
 
-// Une couleur de fond sombre demande des étiquettes claires (et inversement).
-function isDarkColor(value, fallback = false) {
-  const rgb = parseColorToRgb(value)
-  if (!rgb) return fallback
+// Luminance relative (WCAG) d'une couleur RGB 0-255.
+function relativeLuminance({ r, g, b }) {
   const linear = (component) => {
     const channel = Math.min(Math.max(component, 0), 255) / 255
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
   }
-  const luminance = 0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
-  return luminance < 0.5
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+// Une couleur de fond sombre demande des étiquettes claires (et inversement).
+function isDarkColor(value, fallback = false) {
+  const rgb = parseColorToRgb(value)
+  if (!rgb) return fallback
+  return relativeLuminance(rgb) < 0.5
+}
+
+// Choisit le texte (clair ou sombre) qui contraste le mieux avec la couleur de fond.
+// Évite le texte blanc illisible sur les thèmes clairs (jaune, cyan, lime…).
+function readableTextColor(value, fallback = '#ffffff') {
+  const rgb = parseColorToRgb(value)
+  if (!rgb) return fallback
+  const background = relativeLuminance(rgb)
+  const contrast = (a, b) => {
+    const high = Math.max(a, b)
+    const low = Math.min(a, b)
+    return (high + 0.05) / (low + 0.05)
+  }
+  const white = relativeLuminance({ r: 255, g: 255, b: 255 })
+  const dark = relativeLuminance({ r: 0, g: 0, b: 0 })
+  return contrast(background, white) >= contrast(background, dark) ? '#ffffff' : '#000000'
 }
 
 // Variables CSS appliquées au conteneur de la carte (MapCanvas)
@@ -110,12 +130,23 @@ export function applyUiTheme(theme) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   const primary = sanitizeColor(theme?.primaryColor)
-  const isDark = theme?.mode === 'dark'
+  // Le mode de l'interface suit uniquement le thème équipé : « light » ou « dark ».
+  // Aucun réglage manuel ne peut le contredire.
+  const mode = theme?.mode === 'dark' ? 'dark' : 'light'
+  const isDark = mode === 'dark'
+
+  // Mode explicite posé sur <html> : les surfaces, les contrôles natifs et les barres de
+  // défilement suivent l'interface de l'application, jamais le thème du système.
+  root.setAttribute('data-theme-mode', mode)
+  root.style.colorScheme = mode
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]')
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', isDark ? '#12161f' : '#ffffff')
+  }
 
   if (!primary) {
     UI_VARS.forEach((name) => root.style.removeProperty(name))
     root.removeAttribute('data-theme')
-    root.removeAttribute('data-theme-mode')
   } else {
     root.style.setProperty('--color-primary', primary)
     root.style.setProperty(
@@ -140,9 +171,20 @@ export function applyUiTheme(theme) {
     root.style.setProperty('--color-border-focus', primary)
     root.style.setProperty('--color-dark-btn-hover', primary)
     root.setAttribute('data-theme', theme?.nom ? String(theme.nom) : 'custom')
-    // Bascule les surfaces/textes clairs vers leur variante sombre (voir variables.css)
-    root.setAttribute('data-theme-mode', isDark ? 'dark' : 'light')
   }
+
+  // Texte posé sur les boutons/tabulations à couleur principale : contraste maximal avec
+  // cette couleur, pour éviter le texte blanc illisible sur les thèmes clairs.
+  const basePrimary = primary || '#1e6b37'
+  root.style.setProperty('--color-on-primary', readableTextColor(basePrimary))
+  // Couleur de texte/icône « principale » sur les surfaces claires ou sombres : la teinte
+  // brute du thème peut être trop pâle (jaune, cyan…) pour rester lisible en petit texte.
+  root.style.setProperty(
+    '--color-primary-ink',
+    isDark
+      ? `color-mix(in srgb, ${basePrimary} 50%, white)`
+      : `color-mix(in srgb, ${basePrimary} 50%, black)`,
+  )
 
   try {
     if (theme && typeof theme === 'object') {

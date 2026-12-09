@@ -57,7 +57,7 @@ html.is-zoom-locked body {
   font-size: 32px;
   line-height: 1.15;
   letter-spacing: 0.04em;
-  color: var(--color-primary, #1e6b37);
+  color: var(--color-primary-ink, #1e6b37);
   font-family: var(--font-family-pacifico, 'Pacifico', cursive);
   text-shadow: 0 2px 10px color-mix(in srgb, var(--color-primary, #1e6b37) 12%, transparent);
   user-select: none;

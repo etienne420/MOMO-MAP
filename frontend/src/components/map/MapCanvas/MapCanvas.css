@@ -499,7 +499,7 @@
 
 .google-maps-ctrl-btn-single:hover {
   background-color: var(--color-surface-hover, #f8f9fa);
-  color: var(--color-primary, #1a73e8);
+  color: var(--color-primary-ink, #1a73e8);
 }
 
 .google-maps-ctrl-btn-single:active {

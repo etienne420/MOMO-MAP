@@ -92,6 +92,7 @@
 
 .local-search__submit:hover:not(:disabled) {
   background: var(--color-dark-btn-hover, #1e6b37);
+  color: var(--color-on-primary, #fff);
 }
 
 .local-search__submit:disabled {

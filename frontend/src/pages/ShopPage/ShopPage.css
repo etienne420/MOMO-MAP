@@ -29,7 +29,7 @@
 .shop-page__tokens {
   margin-left: auto;
   font-weight: 600;
-  color: var(--color-primary, #1e6b37);
+  color: var(--color-primary-ink, #1e6b37);
 }
 
 .shop-page__error {
@@ -123,7 +123,7 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--color-primary, #1e6b37);
+  color: var(--color-primary-ink, #1e6b37);
   background: var(--color-primary-light, #e8f5ec);
   border-radius: 999px;
   padding: 3px 8px;

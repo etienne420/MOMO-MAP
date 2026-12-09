@@ -133,7 +133,7 @@
 }
 
 .route-card__status--ok {
-  color: var(--color-primary, #1e6b37);
+  color: var(--color-primary-ink, #1e6b37);
   font-weight: 600;
 }
 

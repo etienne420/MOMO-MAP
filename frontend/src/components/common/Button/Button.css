@@ -30,6 +30,7 @@
 .btn--primary:hover:not(:disabled),
 .btn--dark:hover:not(:disabled) {
   background-color: var(--color-primary, #1e6b37);
+  color: var(--color-on-primary, #ffffff);
   transform: translateY(-1px);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--color-primary, #1e6b37) 30%, transparent);
 }
@@ -69,8 +70,8 @@
 .btn__spinner {
   width: 18px;
   height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #ffffff;
+  border: 2px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: btn-spin 0.75s linear infinite;
 }
